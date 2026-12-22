@@ -9,3 +9,4 @@ var/
 *.db
 *.db-shm
 *.db-wal
+COMPETITION_SPEC.local.md

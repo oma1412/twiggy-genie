@@ -1,0 +1,32 @@
+import 'dotenv/config';
+import express from 'express';
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { z } from 'zod';
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { Commerce,Problem } from './commerce.js';
+import { makeMcp } from './mcp.js';
+export function createApp(c:Commerce){
+ const app=express();app.disable('x-powered-by');app.use(express.json({limit:'64kb'}));
+ const auth=(req:express.Request)=>c.authenticate(req.get('authorization'));
+ app.get('/health',(_req,res)=>res.json({ok:true,restaurants:c.restaurants.length,dishes:c.dishes.length}));
+ app.post('/api/eval/token',(req,res)=>res.json({token:c.create(req.body).token}));
+ app.post('/api/signup',(req,res)=>{const a=z.object({email:z.string().email(),password:z.string().min(8).max(128),profile:z.unknown()}).parse(req.body);res.status(201).json(c.create(a.profile,a.email,a.password));});
+ app.post('/api/login',(req,res)=>{const a=z.object({email:z.string().email(),password:z.string().max(128)}).parse(req.body);res.json(c.login(a.email,a.password));});
+ app.get('/api/profile',(req,res)=>res.json(auth(req)));
+ app.get('/api/restaurants',(req,res)=>res.json(c.search(auth(req),req.query)));
+ app.get('/api/restaurants/:id/menu',(req,res)=>res.json(c.getMenu(auth(req),req.params.id)));
+ app.get('/api/cart',(req,res)=>res.json(c.cart(auth(req))));
+ app.post('/api/cart',(req,res)=>{const v=z.object({dish_id:z.string(),quantity:z.number().int().min(0).max(100).default(1),mode:z.enum(['add','set','remove']).default('add')}).parse(req.body);res.json(c.add(auth(req),v.dish_id,v.quantity,v.mode));});
+ app.post('/api/orders/preview',(req,res)=>res.json(c.preview(auth(req))));
+ app.post('/api/orders',(req,res)=>{const v=z.object({confirmation_id:z.string(),confirm_high_total:z.boolean().default(false)}).parse(req.body);res.json(c.place(auth(req),v.confirmation_id,v.confirm_high_total));});
+ app.get('/api/orders/:id',(req,res)=>res.json(c.track(auth(req),req.params.id)));
+ app.post('/api/orders/:id/cancel',(req,res)=>res.json(c.cancel(auth(req),req.params.id)));
+ app.post('/mcp',async(req,res)=>{const u=auth(req);const server=makeMcp(c,u);const transport=new StreamableHTTPServerTransport({sessionIdGenerator:undefined});res.on('close',()=>{void transport.close();void server.close();});await server.connect(transport);await transport.handleRequest(req,res,req.body);});
+ app.get('/mcp',(req,res)=>{auth(req);res.status(405).json({jsonrpc:'2.0',error:{code:-32000,message:'GET not available for stateless transport'},id:null});});
+ app.delete('/mcp',(req,res)=>{auth(req);res.status(405).json({jsonrpc:'2.0',error:{code:-32000,message:'DELETE not available for stateless transport'},id:null});});
+ if(existsSync(resolve('dist')))app.use(express.static(resolve('dist')));
+ app.use((err:any,_req:express.Request,res:express.Response,_next:express.NextFunction)=>{if(res.headersSent)return;const status=err instanceof Problem?err.status:err instanceof z.ZodError?400:err.status===400?400:500;res.status(status).json({error:status===500?'Internal error':err.message});});
+ return app;
+}
+if(process.argv[1] && resolve(process.argv[1])===resolve(import.meta.filename)){const c=new Commerce();const port=Number(process.env.PORT??3001);createApp(c).listen(port,'0.0.0.0',()=>console.log('Twiggy Genie on port '+port));}
