@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+data/*.zip
+data/twiggy_genie_v1/
+var/
+*.db
+*.db-shm
+*.db-wal
