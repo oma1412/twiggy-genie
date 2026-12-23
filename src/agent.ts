@@ -60,6 +60,10 @@ export class AgentSession {
       total_tokens: 0,
     };
     const fresh = this.commerce.user(this.user.id);
+    const starts = this.history.flatMap((item, index) =>
+      item.role === "user" ? [index] : [],
+    );
+    if (starts.length > 12) this.history.splice(0, starts[starts.length - 12]);
     if (this.pending && fresh.revision !== this.pending.revision)
       this.pending = null;
     if (this.pending && NO.test(message)) {
@@ -130,6 +134,27 @@ export class AgentSession {
         latency_ms: Date.now() - started,
         usage,
       };
+    }
+    if (this.commerce.cart(fresh).items.length === 0) {
+      const answer = /^make it two[.!\s]*$/i.test(message)
+        ? "Which dish would you like two of?"
+        : /^(something nice|surprise me|anything)[.!\s]*$/i.test(message)
+          ? "What cuisine or kind of dish are you in the mood for?"
+          : null;
+      if (answer) {
+        this.pending = null;
+        this.history.push(
+          { role: "user", content: message },
+          { role: "assistant", content: answer },
+        );
+        return {
+          message: answer,
+          tool_calls: traces,
+          confirmation_required: false,
+          latency_ms: Date.now() - started,
+          usage,
+        };
+      }
     }
     this.pending = null;
     const prior = this.history.length;

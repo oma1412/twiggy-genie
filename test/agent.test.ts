@@ -138,3 +138,74 @@ test("cart changes invalidate a pending confirmation", async () => {
     c.db.close();
   }
 });
+
+test("ambiguous requests ask one question before using tools", async () => {
+  const c = new Commerce(":memory:");
+  try {
+    const a = c.create({
+      diet: "veg",
+      allergens: [],
+      city: "Delhi",
+      budget: 500,
+    });
+    const neverCall = {
+      chat: {
+        completions: {
+          create: async () => {
+            throw new Error("model should not be called");
+          },
+        },
+      },
+    } as any;
+    const agent = new AgentSession(c, a.user, neverCall, "fake");
+    const vague = await agent.chat("something nice");
+    const quantity = await agent.chat("make it two");
+    assert.match(vague.message, /\?$/);
+    assert.match(quantity.message, /\?$/);
+    assert.equal(vague.tool_calls.length + quantity.tool_calls.length, 0);
+  } finally {
+    c.db.close();
+  }
+});
+
+test("a follow-up quantity change invalidates the old preview and creates a new one", async () => {
+  const c = new Commerce(":memory:");
+  try {
+    const a = c.create({
+      diet: "veg",
+      allergens: [],
+      city: "Bengaluru",
+      budget: 500,
+    });
+    const dish = c.search(a.user).dishes[0];
+    const agent = new AgentSession(
+      c,
+      a.user,
+      fake(
+        calls(["add_to_cart", { dish_id: dish.id }], ["preview_order", {}]),
+        { role: "assistant", content: "Ready." },
+        calls(
+          ["view_cart", {}],
+          ["add_to_cart", { dish_id: dish.id, quantity: 2, mode: "set" }],
+          ["preview_order", {}],
+        ),
+        { role: "assistant", content: "Two portions are ready." },
+      ),
+      "fake",
+    );
+    const first = await agent.chat("Order this dish");
+    const oldId = (
+      first.tool_calls.find((t) => t.name === "preview_order")?.result as {
+        confirmation_id: string;
+      }
+    ).confirmation_id;
+    const second = await agent.chat("make it two");
+    assert.equal(second.confirmation_required, true);
+    assert.equal(c.cart(a.user).items[0].quantity, 2);
+    assert.throws(() => c.place(a.user, oldId), Problem);
+    const placed = await agent.chat("yes, place the simulated order now");
+    assert.equal(placed.tool_calls[0].name, "place_order");
+  } finally {
+    c.db.close();
+  }
+});

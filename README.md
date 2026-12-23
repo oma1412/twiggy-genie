@@ -28,13 +28,13 @@ On Windows PowerShell, use npm.cmd if script execution policy blocks npm.ps1. Th
 
 ## Tests and evaluation
 
-- npm test runs commerce, agent, real MCP SDK client and HTTP integration tests. Last local result on 2026-12-23: 9 passed, 0 failed.
+- npm test runs commerce, agent, real MCP SDK client and HTTP integration tests. Last local result on 2026-12-23: 11 passed, 0 failed. The agent tests include ambiguous requests and a follow-up quantity change with preview invalidation.
 - npm run typecheck checks TypeScript.
 - npm run build builds the React frontend.
 - npm audit --omit=dev checks production dependencies. After the Zod 4 update, npm reported 0 vulnerabilities locally.
-- npm run eval runs the first 25 intents through the local HTTP API, real configured LLM, MCP client/server and commerce service. Set EVAL_LIMIT=40 to run all 40. The runner writes var/eval-results.json, which is ignored by Git.
+- npm run eval runs the first 25 intents through the local HTTP API, real configured LLM, MCP client/server and commerce service. Set EVAL_LIMIT to an integer from 25 to 40. The runner reads DATA_PATH when set and writes var/eval-results.json, which is ignored by Git. HTTP or provider errors abort the run before a new results file is written.
 - Evaluation records observed success/failure checks, constraint violations, tool calls, latency and token counts. Cost is unknown unless LLM_INPUT_USD_PER_MILLION and LLM_OUTPUT_USD_PER_MILLION are configured; then it is an estimate. These scenario checks are a transparent proxy for intent success, not a human quality judgement.
-- Without LLM_API_KEY and LLM_MODEL the evaluation exits with code 2 and writes no invented results. No live 25-intent results are claimed here.
+- Without LLM_API_KEY and LLM_MODEL the underlying evaluation process exits with code 2 and writes no invented results. npm may report a generic nonzero exit status for that command. No live 25-intent results are claimed here.
 
 The browser was checked at desktop and a 400 px mobile viewport. Demo login, food discovery, cart addition, preview, simulated placement, tracking and cancellation were exercised. A previously hidden confirmation panel and an expected 404 in the browser console were fixed.
 
@@ -52,7 +52,7 @@ It returns a bearer token for a new isolated user. Use that token with Authoriza
 
 The MCP endpoint uses stateless Streamable HTTP at POST /mcp. The eight names are search_restaurants, get_menu, add_to_cart, view_cart, preview_order, place_order, track_order and cancel_order. Input and output schemas are registered. The test/mcp.test.ts test connects an actual @modelcontextprotocol/sdk client, lists the tools and calls them with a bearer token. External MCP clients should use the same endpoint and Authorization header.
 
-The chat endpoint is POST /api/chat with {"message":"..."}. The server connects its LLM agent to the same MCP tool definitions using an in-memory MCP transport. The model can search and edit the cart, but the server withholds place_order from its tool list. After preview, an explicit later user yes is required; totals above ₹2,000 require two separate affirmative turns. Direct REST/MCP placement still requires a current confirmation ID and an explicit high-total flag when applicable.
+The chat endpoint is POST /api/chat with {"message":"..."}. The server connects its LLM agent to the same MCP tool definitions using an in-memory MCP transport. The model can search and edit the cart, but the server withholds place_order from its tool list. The agent asks a single question for a few clearly underspecified requests with an empty cart, and its model history is bounded to 12 user turns. After preview, an explicit later user yes is required; totals above ₹2,000 require two separate affirmative turns. Direct REST/MCP placement still requires a current confirmation ID and an explicit high-total flag when applicable.
 
 ## Deployment preparation
 

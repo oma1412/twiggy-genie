@@ -27,11 +27,11 @@ Orders are simulated. Their state advances with elapsed time: PLACED, ACCEPTED, 
 
 ## MCP and agent
 
-POST /mcp creates a stateless Streamable HTTP transport for the authenticated user. The official SDK integration test uses a real HTTP MCP client to list and call the eight typed tools. The chat service uses an in-memory MCP client/server pair built from the same tool registrations. The agent retains multi-turn messages per user in server memory and sends tool definitions to an OpenAI-compatible chat completions endpoint configured by environment variables. The model's suggestions are untrusted: commerce policy and the server confirmation state machine make final decisions.
+POST /mcp creates a stateless Streamable HTTP transport for the authenticated user. The official SDK integration test uses a real HTTP MCP client to list and call the eight typed tools. The chat service uses an in-memory MCP client/server pair built from the same tool registrations. The agent retains up to 12 user turns per session in server memory and sends tool definitions to an OpenAI-compatible chat completions endpoint configured by environment variables. With an empty cart, a few clearly underspecified requests receive one deterministic clarification question. The model's suggestions are untrusted: commerce policy and the server confirmation state machine make final decisions.
 
 ## Evaluation
 
-src/eval.ts starts the HTTP app locally, creates a fresh evaluation token for each of at least 25 supplied intents, sends chat turns, inspects cart/order state and records constraint violations, observable success checks, tool calls, latency and token usage. If model prices are configured, cost is estimated from token counts; otherwise it is unknown. The results file is written under ignored var/. The runner exits without results when LLM credentials are absent.
+src/eval.ts starts the HTTP app locally, creates a fresh evaluation token for each of at least 25 supplied intents, sends chat turns, checks that no order exists before explicit confirmation, inspects cart/order state and records constraint violations, observable success checks, tool calls, latency and token usage. It reads intents from DATA_PATH when configured. If model prices are configured, cost is estimated from token counts; otherwise it is unknown. The results file is written under ignored var/. Missing credentials and HTTP/provider errors abort the run without writing a new results file; an existing file from an earlier run remains dated by its generated_at field.
 
 ## Tradeoffs and remaining work
 
