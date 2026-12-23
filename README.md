@@ -1,6 +1,76 @@
-﻿# Twiggy Genie
+# Twiggy Genie
 
-Twiggy Genie is an India AI Open Round 2 food-ordering simulation. It uses the provided restaurant and dish catalog, an authenticated commerce API, eight MCP tools, and an OpenAI-compatible LLM agent. It never contacts a real restaurant or payment service.
+**AI-powered food ordering assistant | India AI Open, Round 2 (Build)**
+
+Twiggy Genie helps users find meals that match their preferences, budget and dietary restrictions through natural-language conversation. It combines a responsive food-ordering interface with an authenticated commerce API, an LLM agent and eight Model Context Protocol (MCP) tools. All orders are simulated; no real restaurants or payment services are contacted.
+
+| Catalog | Automated tests | Real AI evaluation | Safety |
+| --- | --- | --- | --- |
+| 120 restaurants · 3,000 dishes | 16/16 passed | 22/25 passed (88%) | 0 recorded constraint violations in the baseline |
+
+**Deployment status:** Local browser demo verified; public application link pending.
+
+## What you can do
+
+- Create an account or start an isolated demo session, then configure city, diet, allergens and budget.
+- Explore restaurants and dishes, or ask the AI to find a suitable meal in natural language.
+- Add items to the cart, change quantities, and review the price and estimated arrival time.
+- Preview an order, explicitly confirm it, and track or cancel the simulated order.
+
+### Example interaction
+
+> Find vegetarian food under ₹250 with no peanuts.
+
+The agent searches the supplied catalog through MCP, checks the user's restrictions, and presents matching options. An order is placed only after an explicit confirmation of a current preview.
+
+## Technology stack
+
+| Layer | Technology |
+| --- | --- |
+| Frontend | React, TypeScript, Tailwind CSS, Vite |
+| Backend | Node.js, Express, Zod |
+| Database | SQLite (Node.js built-in), supplied JSON catalog |
+| AI | GPT-OSS 120B via Groq's OpenAI-compatible API |
+| Tool integration | Model Context Protocol SDK, Streamable HTTP |
+| Testing | Node.js test runner, TypeScript checks, real LLM evaluation |
+| Deployment preparation | Docker, environment variables, persistent storage |
+
+## How it works
+
+```text
+React dashboard / chat
+        |
+        v
+Express REST API (authenticated)
+        |
+        +--> AI agent <--> Groq LLM
+        |       |
+        |       v
+        |    MCP tools
+        |       |
+        v       v
+Commerce logic and safety checks
+        |
+        +--> JSON restaurant / dish catalog
+        +--> SQLite accounts, carts and orders
+```
+
+The LLM interprets messages and requests tools. The backend is responsible for validation, cart totals, dietary constraints and confirmation. It does not rely solely on an AI instruction to enforce safety.
+
+## Project structure
+
+```text
+src/
+  frontend/       React dashboard and chat UI
+  server.ts       REST API and HTTP server
+  commerce.ts     Catalog, authentication, cart, orders and SQLite
+  mcp.ts          Eight MCP tools and transport
+  agent.ts        LLM conversation and guarded tool calling
+  eval.ts         Real-model evaluation runner
+test/             Commerce, MCP, agent and HTTP integration tests
+```
+
+Detailed design decisions: [ARCHITECTURE.md](ARCHITECTURE.md). AI-assisted development record: [AI_USAGE.md](AI_USAGE.md).
 
 ## Feature status
 
@@ -16,13 +86,13 @@ Twiggy Genie is an India AI Open Round 2 food-ordering simulation. It uses the p
 
 The official participant brief should be checked before submission. COMPETITION_SPEC.local.md is a local working summary and is excluded from Git.
 
-## Local setup
+## Getting started (local setup)
 
 1. Install Node.js 24 or newer.
 2. Obtain the competition dataset through the participant brief. Extract the private folder so that data/twiggy_genie_v1/restaurants.json, dishes.json and intents.json exist. IDs must remain unchanged. The dataset is ignored by Git and excluded from the Docker image.
-3. Run npm ci.
+3. Run `npm ci`.
 4. Copy .env.example to .env. Set LLM_API_KEY and LLM_MODEL to enable AI chat and live evaluation. LLM_BASE_URL can target a compatible provider.
-5. Run npm run build, then npm start. Open http://localhost:3001. GET /health reports catalog counts.
+5. Run `npm run build`, then `npm start`. Open [http://localhost:3001](http://localhost:3001). GET /health reports catalog counts.
 
 On Windows PowerShell, use npm.cmd if script execution policy blocks npm.ps1. The demo screen creates a fresh isolated local user. Signup and login create a persistent profile in SQLite. All orders are simulations.
 
@@ -69,7 +139,7 @@ The Dockerfile builds the frontend and starts one Node process. The image intent
 Example container setup, replacing the host paths with your private paths:
 
     docker build -t twiggy-genie .
-    docker run -p 3001:3001 -v /absolute/private/twiggy_genie_v1:/app/data/twiggy_genie_v1:ro -v /absolute/persistent/var:/app/var -e LLM_API_KEY -e LLM_MODEL twiggy-genie
+    docker run -p 3001:3001 -v /absolute/private/twiggy_genie_v1:/app/data/twiggy_genie_v1:ro -v /absolute/persistent/var:/app/var -e LLM_API_KEY -e LLM_MODEL -e LLM_BASE_URL twiggy-genie
 
 No live deployment URL has been verified. The GitHub repository was checked through an unauthenticated API request and is public; it contains source only. Docker Desktop's daemon could not start locally on 2026-12-24, so the container image has not been built or exercised. Account and chat endpoints have per-IP in-memory hourly limits; set TRUST_PROXY_HOPS only behind a known reverse proxy so client IP detection is correct. Before public deployment, provide HTTPS, host-managed secrets, persistent storage and an operational backup plan. The demo bearer token currently lives in browser localStorage, a pilot tradeoff. The single-process rate limiter is not shared across replicas.
 
