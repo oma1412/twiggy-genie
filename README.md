@@ -28,7 +28,7 @@ On Windows PowerShell, use npm.cmd if script execution policy blocks npm.ps1. Th
 
 ## Tests and evaluation
 
-- npm test runs commerce, agent, real MCP SDK client and HTTP integration tests. Last local result on 2026-12-23: 11 passed, 0 failed. The agent tests include ambiguous requests and a follow-up quantity change with preview invalidation.
+- npm test runs commerce, agent, real MCP SDK client and HTTP integration tests. Last local result on 2026-12-23: 12 passed, 0 failed. The agent tests include ambiguous requests, a follow-up quantity change with preview invalidation, and rejection of a model-supplied place_order call in the preview turn.
 - npm run typecheck checks TypeScript.
 - npm run build builds the React frontend.
 - npm audit --omit=dev checks production dependencies. After the Zod 4 update, npm reported 0 vulnerabilities locally.

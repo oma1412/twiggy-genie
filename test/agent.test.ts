@@ -209,3 +209,55 @@ test("a follow-up quantity change invalidates the old preview and creates a new 
     c.db.close();
   }
 });
+
+test("the model cannot place an order in its preview turn", async () => {
+  const c = new Commerce(":memory:");
+  try {
+    const a = c.create({
+      diet: "veg",
+      allergens: [],
+      city: "Bengaluru",
+      budget: 500,
+    });
+    const dish = c.search(a.user).dishes[0];
+    let advertised: string[] = [];
+    let turn = 0;
+    const model = {
+      chat: {
+        completions: {
+          create: async (options: any) => {
+            advertised = options.tools.map((tool: any) => tool.function.name);
+            return {
+              choices: [
+                {
+                  message:
+                    turn++ === 0
+                      ? calls(
+                          ["add_to_cart", { dish_id: dish.id }],
+                          ["preview_order", {}],
+                          ["place_order", { confirmation_id: "forged" }],
+                        )
+                      : { role: "assistant", content: "Ready." },
+                },
+              ],
+            };
+          },
+        },
+      },
+    } as any;
+    const agent = new AgentSession(c, a.user, model, "fake");
+    const first = await agent.chat("Order this dish");
+    assert.equal(advertised.includes("place_order"), false);
+    assert.equal(first.confirmation_required, true);
+    assert.match(
+      first.tool_calls.find((t) => t.name === "place_order")?.error ?? "",
+      /later user turn/,
+    );
+    assert.throws(() => c.track(a.user), Problem);
+    const second = await agent.chat("yes");
+    assert.equal(second.tool_calls[0].name, "place_order");
+    assert.equal(c.track(a.user).status, "PLACED");
+  } finally {
+    c.db.close();
+  }
+});
