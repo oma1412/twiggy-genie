@@ -38,10 +38,16 @@ export class Commerce {
     `);
   }
   transaction<T>(f:()=>T):T{this.db.exec('BEGIN IMMEDIATE');try{const r=f();this.db.exec('COMMIT');return r;}catch(e){this.db.exec('ROLLBACK');throw e;}}
+  private normalizedProfile(value:unknown):ProfileType{
+    const p=Profile.parse(value);const city=Object.keys(CITY).find(x=>norm(x)===norm(p.city));
+    if(!city)throw new Problem(400,'Unsupported city');
+    p.city=city;p.allergens=[...new Set(p.allergens.map(allergen))];return p;
+  }
   user(id:string):User {const r=this.db.prepare('SELECT id,profile,revision FROM users WHERE id=?').get(id) as any;if(!r)throw new Problem(401,'Unknown user');return {...r,profile:JSON.parse(r.profile)};}
   token(id:string){const t=randomBytes(32).toString('base64url');this.db.prepare('INSERT INTO tokens VALUES(?,?)').run(hash(t),id);return t;}
   authenticate(header:string|undefined):User{const t=header?.match(/^Bearer (\S+)$/i)?.[1];if(!t)throw new Problem(401,'Bearer token required');const r=this.db.prepare('SELECT user_id FROM tokens WHERE hash=?').get(hash(t)) as any;if(!r)throw new Problem(401,'Invalid bearer token');return this.user(r.user_id);}
-  create(profile:unknown,email?:string,password?:string){const p=Profile.parse(profile);const city=Object.keys(CITY).find(x=>norm(x)===norm(p.city));if(!city)throw new Problem(400,'Unsupported city');p.city=city;p.allergens=[...new Set(p.allergens.map(allergen))];const id=randomUUID();if(email&&this.db.prepare('SELECT id FROM users WHERE email=?').get(email.toLowerCase()))throw new Problem(409,'Email already registered');this.db.prepare('INSERT INTO users(id,email,password,profile) VALUES(?,?,?,?)').run(id,email?.toLowerCase()??null,password?passwordHash(password):null,JSON.stringify(p));return {user:this.user(id),token:this.token(id)};}
+  create(profile:unknown,email?:string,password?:string){const p=this.normalizedProfile(profile);const id=randomUUID();if(email&&this.db.prepare('SELECT id FROM users WHERE email=?').get(email.toLowerCase()))throw new Problem(409,'Email already registered');this.db.prepare('INSERT INTO users(id,email,password,profile) VALUES(?,?,?,?)').run(id,email?.toLowerCase()??null,password?passwordHash(password):null,JSON.stringify(p));return {user:this.user(id),token:this.token(id)};}
+  updateProfile(u:User,profile:unknown){const p=this.normalizedProfile(profile);return this.transaction(()=>{this.db.prepare('UPDATE users SET profile=?,revision=revision+1 WHERE id=?').run(JSON.stringify(p),u.id);return this.user(u.id);});}
   login(email:string,password:string){const r=this.db.prepare('SELECT id,password FROM users WHERE email=?').get(email.toLowerCase()) as any;if(!r?.password||!passwordMatches(password,r.password))throw new Problem(401,'Invalid credentials');return {user:this.user(r.id),token:this.token(r.id)};}
   district(u:User):[number,number]{return u.profile.lat!==undefined&&u.profile.lng!==undefined?[u.profile.lat,u.profile.lng]:CITY[u.profile.city];}
   eta(u:User,r:Restaurant,d:Dish){const [lat,lng]=this.district(u);const rad=Math.PI/180;const h=Math.sin((r.lat-lat)*rad/2)**2+Math.cos(lat*rad)*Math.cos(r.lat*rad)*Math.sin((r.lng-lng)*rad/2)**2;const km=6371*2*Math.asin(Math.min(1,Math.sqrt(h)));return d.prep_minutes+Math.ceil(5+km/20*60);}
