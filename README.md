@@ -71,7 +71,7 @@ Example container setup, replacing the host paths with your private paths:
     docker build -t twiggy-genie .
     docker run -p 3001:3001 -v /absolute/private/twiggy_genie_v1:/app/data/twiggy_genie_v1:ro -v /absolute/persistent/var:/app/var -e LLM_API_KEY -e LLM_MODEL twiggy-genie
 
-No live deployment URL has been verified. The public GitHub repository contains source only. Account and chat endpoints have per-IP in-memory hourly limits; set TRUST_PROXY_HOPS only behind a known reverse proxy so client IP detection is correct. Before public deployment, provide HTTPS, host-managed secrets, persistent storage and an operational backup plan. The demo bearer token currently lives in browser localStorage, a pilot tradeoff. The single-process rate limiter is not shared across replicas.
+No live deployment URL has been verified. The GitHub repository was checked through an unauthenticated API request and is public; it contains source only. Docker Desktop's daemon could not start locally on 2026-12-24, so the container image has not been built or exercised. Account and chat endpoints have per-IP in-memory hourly limits; set TRUST_PROXY_HOPS only behind a known reverse proxy so client IP detection is correct. Before public deployment, provide HTTPS, host-managed secrets, persistent storage and an operational backup plan. The demo bearer token currently lives in browser localStorage, a pilot tradeoff. The single-process rate limiter is not shared across replicas.
 
 ## Known limits
 
