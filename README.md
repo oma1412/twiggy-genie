@@ -9,9 +9,9 @@ Twiggy Genie is an India AI Open Round 2 food-ordering simulation. It uses the p
 | M1 accounts and profiles | Implemented | Signup, login, address, city, diet, allergens and budget; HTTP isolation test |
 | M2 commerce | Implemented | Filtered catalog, menu, cart, preview, simulated lifecycle and cancellation; commerce and HTTP tests |
 | M3 MCP | Implemented | Stateless Streamable HTTP at /mcp, bearer auth, exactly eight typed tools; real SDK client test |
-| M4 LLM agent | Integrated, live behavior unverified | OpenAI-compatible tool-call loop with multi-turn history; fake-model guardrail tests pass; no key configured |
-| M5 guardrails | Implemented in code | Diet/allergen and availability checks, user/cart-bound single-use preview ID, later-turn explicit yes, second yes above ₹2,000; tests |
-| M6 evaluation | Runner ready, results pending | HTTP end-to-end runner for 25–40 supplied intents; no LLM key/model, so no live results or cost measurement |
+| M4 LLM agent | Live connection verified | Groq GPT-OSS 120B used MCP tools in real chat; browser preview and later simulated placement succeeded; multi-turn fake-model tests pass |
+| M5 guardrails | Implemented and tested | Diet/allergen and availability checks, user/cart-bound single-use preview ID, later-turn explicit yes, second yes above ₹2,000; zero recorded constraint violations in the 25-intent baseline |
+| M6 evaluation | Measured baseline, 3 failures | First 25 supplied intents over HTTP with real Groq model: 22/25 scenario checks passed; details below |
 | Bonus features | Not started | Core live evaluation takes priority |
 
 The official participant brief should be checked before submission. COMPETITION_SPEC.local.md is a local working summary and is excluded from Git.
@@ -28,15 +28,23 @@ On Windows PowerShell, use npm.cmd if script execution policy blocks npm.ps1. Th
 
 ## Tests and evaluation
 
-- npm test runs commerce, agent, real MCP SDK client and HTTP integration tests. Last local result on 2026-12-23: 12 passed, 0 failed. The agent tests include ambiguous requests, a follow-up quantity change with preview invalidation, and rejection of a model-supplied place_order call in the preview turn.
+- npm test runs commerce, agent, real MCP SDK client and HTTP integration tests. Last local result on 2026-12-24: 16 passed, 0 failed. The tests include multi-turn changes, confirmation guardrails, server-generated previews, safe fallback replies and an HTTP rate-limit check.
 - npm run typecheck checks TypeScript.
 - npm run build builds the React frontend.
 - npm audit --omit=dev checks production dependencies. After the Zod 4 update, npm reported 0 vulnerabilities locally.
-- npm run eval runs the first 25 intents through the local HTTP API, real configured LLM, MCP client/server and commerce service. Set EVAL_LIMIT to an integer from 25 to 40. The runner reads DATA_PATH when set and writes var/eval-results.json, which is ignored by Git. HTTP or provider errors abort the run before a new results file is written.
+- npm run eval runs the first 25 intents through the local HTTP API, real configured LLM, MCP client/server and commerce service. Set EVAL_LIMIT to an integer from 25 to 40. The runner reads DATA_PATH when set and writes ignored var/eval-results.json. It checkpoints completed intents in ignored var/eval-progress.json; set EVAL_RESUME=1 to continue only when the model, intent count, code, dependencies and catalog fingerprint match. Set EVAL_DIAGNOSTIC_IDS=9 for an isolated diagnostic that cannot overwrite the full result. HTTP or provider errors abort the run, preserving completed checkpoints.
 - Evaluation records observed success/failure checks, constraint violations, tool calls, latency and token counts. Cost is unknown unless LLM_INPUT_USD_PER_MILLION and LLM_OUTPUT_USD_PER_MILLION are configured; then it is an estimate. These scenario checks are a transparent proxy for intent success, not a human quality judgement.
-- Without LLM_API_KEY and LLM_MODEL the underlying evaluation process exits with code 2 and writes no invented results. npm may report a generic nonzero exit status for that command. No live 25-intent results are claimed here.
+- Without LLM_API_KEY and LLM_MODEL the underlying evaluation process exits with code 2 and writes no invented results. npm may report a generic nonzero exit status for that command. For Groq, the runner defaults to one model request every 15 seconds and a 90-request process ceiling. Check your account's remaining quota and set LLM_MAX_REQUESTS lower if needed. [Groq's free-plan limits](https://console.groq.com/docs/rate-limits) can change and account limits take precedence.
 
-The browser was checked at desktop and a 400 px mobile viewport. Demo login, food discovery, cart addition, preview, simulated placement, tracking and cancellation were exercised. A previously hidden confirmation panel and an expected 404 in the browser console were fixed.
+### Measured Groq baseline
+
+At 2026-12-23 18:20 UTC, the first 25 supplied intents completed with `openai/gpt-oss-120b`: **22/25 passed the runner's observable scenario checks**, **0 recorded constraint violations**, 1.76 average MCP tool calls, 28,822 ms average end-to-end latency, and 49 model requests. The provider reported 49,282 prompt tokens and 8,151 completion tokens. `var/eval-results.json` contains the per-intent records locally and is ignored by Git. These checks are a proxy for success; they do not prove every sentence of an answer is correct.
+
+The three failures were intent 5 (Paneer Biryani requested in Pune, where the catalog has none), intent 9 (the model asked an unnecessary preference question), and intent 15 (Chicken Biryani requested in Delhi, where the catalog has none). Intent 9 passed a later **targeted 1/1 rerun** after prompt refinement; that rerun does not change the 22/25 baseline. Intent 5 remained without a preview on a targeted rerun and was not silently counted as a success. The fallback now prevents an explicit order request without a preview from displaying unverified menu alternatives.
+
+The run's `cost_usd` is null because prices were not configured during the run. Using the [published GPT-OSS 120B list prices](https://console.groq.com/docs/models) of $0.33 per million input tokens and $0.71 per million output tokens, the token counts imply a **$0.02205 list-price estimate**. Actual billed cost was not checked.
+
+The browser was checked at desktop and a 400 px mobile viewport. Demo login, food discovery, cart addition, preview, simulated placement, tracking and cancellation were exercised. A previously hidden confirmation panel and an expected 404 in the browser console were fixed. With Groq configured, Chrome also displayed an AI-built Dabeli preview and placed the simulated order only after a later click on Yes, confirm.
 
 ## REST and MCP access
 
@@ -63,10 +71,10 @@ Example container setup, replacing the host paths with your private paths:
     docker build -t twiggy-genie .
     docker run -p 3001:3001 -v /absolute/private/twiggy_genie_v1:/app/data/twiggy_genie_v1:ro -v /absolute/persistent/var:/app/var -e LLM_API_KEY -e LLM_MODEL twiggy-genie
 
-No live deployment URL has been verified. The public GitHub repository contains source only. Before public deployment, add rate limiting, HTTPS, secret management, persistent storage and an operational backup plan. The demo bearer token currently lives in browser localStorage, a pilot tradeoff.
+No live deployment URL has been verified. The public GitHub repository contains source only. Account and chat endpoints have per-IP in-memory hourly limits; set TRUST_PROXY_HOPS only behind a known reverse proxy so client IP detection is correct. Before public deployment, provide HTTPS, host-managed secrets, persistent storage and an operational backup plan. The demo bearer token currently lives in browser localStorage, a pilot tradeoff. The single-process rate limiter is not shared across replicas.
 
 ## Known limits
 
-The LLM's actual responses, 25-intent success rate and provider cost cannot be measured without credentials. Address text is stored, but travel ETA uses explicit lat/lng when supplied and otherwise the city centroid. In-memory agent conversation state is lost on server restart. The frontend uses stylized food illustrations instead of dataset photos. Voice, group ordering and weather suggestions are not implemented.
+The first 25-intent baseline has three failures, and a complete 25-intent rerun after the latest prompt and fallback changes has not been performed. The catalog lacks two exact requested dishes in their specified cities; alternatives need the user's consent. Model-written recommendation text can still be inaccurate, so it should be checked against the catalog before relying on it. Address text is stored, but travel ETA uses explicit lat/lng when supplied and otherwise the city centroid. In-memory agent conversation state is lost on server restart. The frontend uses stylized food illustrations instead of dataset photos. Voice, group ordering and weather suggestions are not implemented.
 
 See ARCHITECTURE.md for data flow and safety decisions, and AI_USAGE.md for the assistance log.

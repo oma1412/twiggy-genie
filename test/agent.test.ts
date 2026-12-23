@@ -183,13 +183,11 @@ test("a follow-up quantity change invalidates the old preview and creates a new 
       a.user,
       fake(
         calls(["add_to_cart", { dish_id: dish.id }], ["preview_order", {}]),
-        { role: "assistant", content: "Ready." },
         calls(
           ["view_cart", {}],
           ["add_to_cart", { dish_id: dish.id, quantity: 2, mode: "set" }],
           ["preview_order", {}],
         ),
-        { role: "assistant", content: "Two portions are ready." },
       ),
       "fake",
     );
@@ -205,6 +203,86 @@ test("a follow-up quantity change invalidates the old preview and creates a new 
     assert.throws(() => c.place(a.user, oldId), Problem);
     const placed = await agent.chat("yes, place the simulated order now");
     assert.equal(placed.tool_calls[0].name, "place_order");
+  } finally {
+    c.db.close();
+  }
+});
+
+test("explicit ordering receives a server preview after the model adds a dish", async () => {
+  const c = new Commerce(":memory:");
+  try {
+    const a = c.create({
+      diet: "veg",
+      allergens: [],
+      city: "Bengaluru",
+      budget: 500,
+    });
+    const dish = c.search(a.user).dishes[0];
+    const agent = new AgentSession(
+      c,
+      a.user,
+      fake(calls(["add_to_cart", { dish_id: dish.id }])),
+      "fake",
+    );
+    const preview = await agent.chat("Order this dish");
+    assert.equal(preview.confirmation_required, true);
+    assert.match(preview.message, /Confirm this simulated order\?/);
+    assert.equal(
+      preview.tool_calls.map((t) => t.name).join(","),
+      "add_to_cart,preview_order",
+    );
+    assert.throws(() => c.track(a.user), Problem);
+  } finally {
+    c.db.close();
+  }
+});
+
+test("an empty model answer receives a clear fallback", async () => {
+  const c = new Commerce(":memory:");
+  try {
+    const { user } = c.create({
+      diet: "veg",
+      allergens: [],
+      city: "Delhi",
+      budget: 500,
+    });
+    const agent = new AgentSession(
+      c,
+      user,
+      fake({ role: "assistant", content: "" }),
+      "fake",
+    );
+    const result = await agent.chat("Find food");
+    assert.match(result.message, /could not complete/);
+    assert.equal(result.confirmation_required, false);
+  } finally {
+    c.db.close();
+  }
+});
+
+test("an unpreviewed order request cannot display invented menu alternatives", async () => {
+  const c = new Commerce(":memory:");
+  try {
+    const { user } = c.create({
+      diet: "veg",
+      allergens: [],
+      city: "Pune",
+      budget: 500,
+    });
+    const agent = new AgentSession(
+      c,
+      user,
+      fake({
+        role: "assistant",
+        content: "Try the imaginary biryani at ₹100.",
+      }),
+      "fake",
+    );
+    const result = await agent.chat("Order paneer biryani");
+    assert.match(result.message, /could not prepare a matching order/);
+    assert.doesNotMatch(result.message, /imaginary/);
+    assert.equal(result.confirmation_required, false);
+    assert.throws(() => c.track(user), Problem);
   } finally {
     c.db.close();
   }

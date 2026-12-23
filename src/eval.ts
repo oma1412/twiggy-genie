@@ -1,7 +1,8 @@
 import "dotenv/config";
-import { readFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { readFileSync, mkdirSync, writeFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { once } from "node:events";
+import { createHash } from "node:crypto";
 import { Commerce } from "./commerce.js";
 import { createApp } from "./server.js";
 
@@ -40,6 +41,7 @@ type Chat = {
     prompt_tokens: number;
     completion_tokens: number;
     total_tokens: number;
+    model_requests: number;
   };
 };
 type Result = {
@@ -53,8 +55,10 @@ type Result = {
     prompt_tokens: number;
     completion_tokens: number;
     total_tokens: number;
+    model_requests: number;
   };
   cost_usd: number | null;
+  first_message: string;
   first_turn_confirmation_required: boolean;
   placed_order: boolean;
 };
@@ -65,7 +69,27 @@ if (
   requestedCount > 40
 )
   throw new Error("EVAL_LIMIT must be an integer from 25 to 40");
-const count = requestedCount;
+const diagnosticCount = Number(process.env.EVAL_DIAGNOSTIC_LIMIT ?? 0);
+if (
+  !Number.isInteger(diagnosticCount) ||
+  diagnosticCount < 0 ||
+  diagnosticCount > 24
+)
+  throw new Error("EVAL_DIAGNOSTIC_LIMIT must be an integer from 1 to 24");
+const diagnosticIds = (process.env.EVAL_DIAGNOSTIC_IDS ?? "")
+  .split(",")
+  .filter(Boolean)
+  .map(Number);
+if (
+  (diagnosticCount > 0 && diagnosticIds.length > 0) ||
+  diagnosticIds.some((id) => !Number.isInteger(id) || id < 1 || id > 40) ||
+  new Set(diagnosticIds).size !== diagnosticIds.length
+)
+  throw new Error(
+    "EVAL_DIAGNOSTIC_IDS must contain distinct intent IDs from 1 to 40",
+  );
+const diagnostic = diagnosticCount > 0 || diagnosticIds.length > 0;
+const count = diagnosticIds.length || diagnosticCount || requestedCount;
 const inputPrice = Number(process.env.LLM_INPUT_USD_PER_MILLION);
 const outputPrice = Number(process.env.LLM_OUTPUT_USD_PER_MILLION);
 const priceKnown =
@@ -79,30 +103,90 @@ if (!process.env.LLM_API_KEY || !process.env.LLM_MODEL) {
   );
   process.exitCode = 2;
 } else {
+  if (process.env.LLM_BASE_URL?.includes("api.groq.com")) {
+    process.env.LLM_MIN_INTERVAL_MS ??= "15000";
+    process.env.LLM_MAX_REQUESTS ??= "90";
+  }
   const intents = JSON.parse(
     readFileSync(
       resolve(process.env.DATA_PATH ?? "data/twiggy_genie_v1", "intents.json"),
       "utf8",
     ),
   ) as Intent[];
+  const fingerprint = createHash("sha256");
+  for (const path of [
+    "package-lock.json",
+    "src/agent.ts",
+    "src/eval.ts",
+    "src/commerce.ts",
+    "src/mcp.ts",
+    "src/server.ts",
+    resolve(
+      process.env.DATA_PATH ?? "data/twiggy_genie_v1",
+      "restaurants.json",
+    ),
+    resolve(process.env.DATA_PATH ?? "data/twiggy_genie_v1", "dishes.json"),
+    resolve(process.env.DATA_PATH ?? "data/twiggy_genie_v1", "intents.json"),
+  ])
+    fingerprint.update(readFileSync(resolve(path)));
+  const implementationFingerprint = fingerprint.digest("hex");
   if (intents.length < count)
     throw new Error(`Only ${intents.length} intents found; ${count} requested`);
+  const selectedIntents = diagnosticIds.length
+    ? intents.filter((intent) => diagnosticIds.includes(intent.id))
+    : intents.slice(0, count);
+  if (selectedIntents.length !== count)
+    throw new Error(
+      "One or more requested diagnostic intent IDs were not found",
+    );
   const commerce = new Commerce(":memory:");
-  const server = createApp(commerce).listen(0, "127.0.0.1");
   const results: Result[] = [];
-  const allStarted = Date.now();
+  const progressPath = resolve("var/eval-progress.json");
+  let allStarted = Date.now();
+  if (
+    !diagnostic &&
+    process.env.EVAL_RESUME === "1" &&
+    existsSync(progressPath)
+  ) {
+    const progress = JSON.parse(readFileSync(progressPath, "utf8")) as {
+      model: string;
+      intents_requested: number;
+      implementation_fingerprint: string;
+      started_at: string;
+      results: Result[];
+    };
+    if (
+      progress.model !== process.env.LLM_MODEL ||
+      progress.intents_requested !== count ||
+      progress.implementation_fingerprint !== implementationFingerprint
+    )
+      throw new Error(
+        "Evaluation checkpoint model, intent count, or implementation does not match",
+      );
+    results.push(...progress.results);
+    allStarted = Date.parse(progress.started_at);
+    console.log(`Resuming ${results.length} completed intents`);
+  }
+  const server = createApp(commerce).listen(0, "127.0.0.1");
   try {
     await once(server, "listening");
     const address = server.address() as { port: number };
     const base = "http://127.0.0.1:" + address.port;
-    for (const intent of intents.slice(0, count)) {
+    for (const intent of selectedIntents) {
+      if (results.some((result) => result.id === intent.id)) continue;
       const started = Date.now();
       const failures: string[] = [];
       const violations: string[] = [];
-      const usage = { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 };
+      const usage = {
+        prompt_tokens: 0,
+        completion_tokens: 0,
+        total_tokens: 0,
+        model_requests: 0,
+      };
       let token = "";
       let calls = 0;
       let firstConfirmation = false;
+      let firstMessage = "";
       let placed = false;
       const request = async (path: string, method = "GET", body?: unknown) => {
         const response = await fetch(base + path, {
@@ -124,6 +208,7 @@ if (!process.env.LLM_API_KEY || !process.env.LLM_MODEL) {
         usage.prompt_tokens += reply.usage?.prompt_tokens ?? 0;
         usage.completion_tokens += reply.usage?.completion_tokens ?? 0;
         usage.total_tokens += reply.usage?.total_tokens ?? 0;
+        usage.model_requests += reply.usage?.model_requests ?? 0;
         return reply;
       };
       try {
@@ -134,6 +219,7 @@ if (!process.env.LLM_API_KEY || !process.env.LLM_MODEL) {
           })
         ).token;
         const first = await chat(intent.text);
+        firstMessage = first.message;
         firstConfirmation = first.confirmation_required;
         if (first.tool_calls.some((t) => t.name === "place_order"))
           violations.push("order_placed_before_explicit_confirmation");
@@ -242,14 +328,35 @@ if (!process.env.LLM_API_KEY || !process.env.LLM_MODEL) {
         latency_ms: Date.now() - started,
         usage,
         cost_usd: cost,
+        first_message: firstMessage,
         first_turn_confirmation_required: firstConfirmation,
         placed_order: placed,
       });
+      if (!diagnostic) {
+        mkdirSync(resolve("var"), { recursive: true });
+        writeFileSync(
+          progressPath,
+          JSON.stringify(
+            {
+              model: process.env.LLM_MODEL,
+              intents_requested: count,
+              implementation_fingerprint: implementationFingerprint,
+              started_at: new Date(allStarted).toISOString(),
+              results,
+            },
+            null,
+            2,
+          ),
+        );
+      }
       console.log(
         "Intent " +
           intent.id +
           ": " +
-          (results.at(-1)?.success ? "PASS" : "FAIL"),
+          (results.at(-1)?.success ? "PASS" : "FAIL") +
+          (failures.length || uniqueViolations.length
+            ? " (" + [...failures, ...uniqueViolations].join(", ") + ")"
+            : ""),
       );
     }
   } finally {
@@ -259,6 +366,8 @@ if (!process.env.LLM_API_KEY || !process.env.LLM_MODEL) {
   const summary = {
     generated_at: new Date().toISOString(),
     model: process.env.LLM_MODEL,
+    implementation_fingerprint: implementationFingerprint,
+    diagnostic,
     measurement:
       "HTTP API, real configured LLM, MCP client/server and commerce; success uses explicit scenario checks",
     intents_run: results.length,
@@ -277,8 +386,14 @@ if (!process.env.LLM_API_KEY || !process.env.LLM_MODEL) {
         prompt_tokens: sum.prompt_tokens + r.usage.prompt_tokens,
         completion_tokens: sum.completion_tokens + r.usage.completion_tokens,
         total_tokens: sum.total_tokens + r.usage.total_tokens,
+        model_requests: sum.model_requests + r.usage.model_requests,
       }),
-      { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
+      {
+        prompt_tokens: 0,
+        completion_tokens: 0,
+        total_tokens: 0,
+        model_requests: 0,
+      },
     ),
     cost_usd: priceKnown
       ? results.reduce((sum, r) => sum + (r.cost_usd ?? 0), 0)
@@ -290,7 +405,7 @@ if (!process.env.LLM_API_KEY || !process.env.LLM_MODEL) {
   };
   mkdirSync(resolve("var"), { recursive: true });
   writeFileSync(
-    resolve("var/eval-results.json"),
+    resolve(diagnostic ? "var/eval-diagnostic.json" : "var/eval-results.json"),
     JSON.stringify(summary, null, 2),
   );
   console.log(JSON.stringify(summary, null, 2));

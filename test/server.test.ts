@@ -116,3 +116,34 @@ test("HTTP signup, profile, filtered catalog and simulated checkout stay isolate
     commerce.db.close();
   }
 });
+
+test("chat rate limit returns JSON before another model request", async () => {
+  const commerce = new Commerce(":memory:");
+  const server = createApp(commerce).listen(0, "127.0.0.1");
+  try {
+    await once(server, "listening");
+    const base =
+      "http://127.0.0.1:" + (server.address() as { port: number }).port;
+    for (let i = 0; i < 60; i++) {
+      const response = await fetch(base + "/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: "hello" }),
+      });
+      assert.equal(response.status, 401);
+    }
+    const blocked = await fetch(base + "/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: "hello" }),
+    });
+    assert.equal(blocked.status, 429);
+    assert.match(
+      ((await blocked.json()) as { error: string }).error,
+      /Too many requests/,
+    );
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    commerce.db.close();
+  }
+});

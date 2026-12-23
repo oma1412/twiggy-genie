@@ -1,5 +1,6 @@
 import "dotenv/config";
 import express from "express";
+import { rateLimit } from "express-rate-limit";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { z } from "zod";
@@ -10,7 +11,21 @@ import { createAgentSession, AgentSession } from "./agent.js";
 export function createApp(c: Commerce) {
   const app = express();
   app.disable("x-powered-by");
+  app.set("trust proxy", Number(process.env.TRUST_PROXY_HOPS ?? 0));
   app.use(express.json({ limit: "64kb" }));
+  const limiter = (limit: number) =>
+    rateLimit({
+      windowMs: 60 * 60_000,
+      limit,
+      standardHeaders: "draft-7",
+      legacyHeaders: false,
+      handler: (_req, res) =>
+        res
+          .status(429)
+          .json({ error: "Too many requests. Please try again later." }),
+    });
+  const accountLimiter = limiter(60);
+  const chatLimiter = limiter(60);
   const auth = (req: express.Request) =>
     c.authenticate(req.get("authorization"));
   const agents = new Map<string, AgentSession>();
@@ -21,10 +36,10 @@ export function createApp(c: Commerce) {
       dishes: c.dishes.length,
     }),
   );
-  app.post("/api/eval/token", (req, res) =>
+  app.post("/api/eval/token", accountLimiter, (req, res) =>
     res.json({ token: c.create(req.body).token }),
   );
-  app.post("/api/signup", (req, res) => {
+  app.post("/api/signup", accountLimiter, (req, res) => {
     const a = z
       .object({
         email: z.string().email(),
@@ -34,7 +49,7 @@ export function createApp(c: Commerce) {
       .parse(req.body);
     res.status(201).json(c.create(a.profile, a.email, a.password));
   });
-  app.post("/api/login", (req, res) => {
+  app.post("/api/login", accountLimiter, (req, res) => {
     const a = z
       .object({ email: z.string().email(), password: z.string().max(128) })
       .parse(req.body);
@@ -86,7 +101,7 @@ export function createApp(c: Commerce) {
   app.post("/api/orders/:id/cancel", (req, res) =>
     res.json(c.cancel(auth(req), req.params.id)),
   );
-  app.post("/api/chat", async (req, res, next) => {
+  app.post("/api/chat", chatLimiter, async (req, res, next) => {
     try {
       const v = z
         .object({ message: z.string().min(1).max(4000) })
@@ -121,29 +136,25 @@ export function createApp(c: Commerce) {
   });
   app.get("/mcp", (req, res) => {
     auth(req);
-    res
-      .status(405)
-      .json({
-        jsonrpc: "2.0",
-        error: {
-          code: -32000,
-          message: "GET not available for stateless transport",
-        },
-        id: null,
-      });
+    res.status(405).json({
+      jsonrpc: "2.0",
+      error: {
+        code: -32000,
+        message: "GET not available for stateless transport",
+      },
+      id: null,
+    });
   });
   app.delete("/mcp", (req, res) => {
     auth(req);
-    res
-      .status(405)
-      .json({
-        jsonrpc: "2.0",
-        error: {
-          code: -32000,
-          message: "DELETE not available for stateless transport",
-        },
-        id: null,
-      });
+    res.status(405).json({
+      jsonrpc: "2.0",
+      error: {
+        code: -32000,
+        message: "DELETE not available for stateless transport",
+      },
+      id: null,
+    });
   });
   if (existsSync(resolve("dist"))) app.use(express.static(resolve("dist")));
   app.use(
