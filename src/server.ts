@@ -23,7 +23,7 @@ export function createApp(c:Commerce){
  app.post('/api/cart',(req,res)=>{const v=z.object({dish_id:z.string(),quantity:z.number().int().min(0).max(100).default(1),mode:z.enum(['add','set','remove']).default('add')}).parse(req.body);res.json(c.add(auth(req),v.dish_id,v.quantity,v.mode));});
  app.post('/api/orders/preview',(req,res)=>res.json(c.preview(auth(req))));
  app.post('/api/orders',(req,res)=>{const v=z.object({confirmation_id:z.string(),confirm_high_total:z.boolean().default(false)}).parse(req.body);res.json(c.place(auth(req),v.confirmation_id,v.confirm_high_total));});
- app.get('/api/orders/latest',(req,res)=>res.json(c.track(auth(req))));
+ app.get('/api/orders/latest',(req,res)=>{const user=auth(req);try{res.json(c.track(user));}catch(error){if(error instanceof Problem&&error.status===404)res.json(null);else throw error;}});
  app.get('/api/orders/:id',(req,res)=>res.json(c.track(auth(req),req.params.id)));
  app.post('/api/orders/:id/cancel',(req,res)=>res.json(c.cancel(auth(req),req.params.id)));
  app.post('/api/chat',async(req,res,next)=>{try{const v=z.object({message:z.string().min(1).max(4000)}).parse(req.body);const u=auth(req);let agent=agents.get(u.id);if(!agent){agent=createAgentSession(c,u);agents.set(u.id,agent);}res.json(await agent.chat(v.message));}catch(err){next(err);}});
