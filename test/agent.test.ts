@@ -1,57 +1,140 @@
-import test from 'node:test';
-import assert from 'node:assert/strict';
-import { Commerce, Problem } from '../src/commerce.js';
-import { AgentSession } from '../src/agent.js';
+import test from "node:test";
+import assert from "node:assert/strict";
+import { Commerce, Problem } from "../src/commerce.js";
+import { AgentSession } from "../src/agent.js";
 
-function fake(...messages:any[]) {
- let index=0;
- return {chat:{completions:{create:async()=>({choices:[{message:messages[index++]??{role:'assistant',content:'Done.'}}],usage:{prompt_tokens:10,completion_tokens:5,total_tokens:15}})}}} as any;
+function fake(...messages: any[]) {
+  let index = 0;
+  return {
+    chat: {
+      completions: {
+        create: async () => ({
+          choices: [
+            {
+              message: messages[index++] ?? {
+                role: "assistant",
+                content: "Done.",
+              },
+            },
+          ],
+          usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
+        }),
+      },
+    },
+  } as any;
 }
-function calls(...items:Array<[string,Record<string,unknown>]>) {
- return {role:'assistant',content:null,tool_calls:items.map(([name,args],i)=>({id:'call_'+i,type:'function',function:{name,arguments:JSON.stringify(args)}}))};
+function calls(...items: Array<[string, Record<string, unknown>]>) {
+  return {
+    role: "assistant",
+    content: null,
+    tool_calls: items.map(([name, args], i) => ({
+      id: "call_" + i,
+      type: "function",
+      function: { name, arguments: JSON.stringify(args) },
+    })),
+  };
 }
-test('agent requires a later explicit confirmation after preview',async()=>{
- const c=new Commerce(':memory:');
- try{
-  const a=c.create({diet:'veg',allergens:['peanut'],city:'Bengaluru',budget:500});
-  const dish=c.search(a.user,{max_price:300}).dishes[0];
-  const agent=new AgentSession(c,a.user,fake(calls(['add_to_cart',{dish_id:dish.id,quantity:1}],['preview_order',{}]),{role:'assistant',content:'Ready.'}),'fake');
-  const first=await agent.chat('Order this dish');
-  assert.equal(first.confirmation_required,true);
-  assert.equal(first.tool_calls.filter(t=>t.name==='preview_order').length,1);
-  assert.throws(()=>c.track(a.user),Problem);
-  const second=await agent.chat('yes');
-  assert.equal(second.confirmation_required,false);
-  assert.equal(second.tool_calls[0].name,'place_order');
-  assert.equal(c.track(a.user).status,'PLACED');
- }finally{c.db.close();}
+test("agent requires a later explicit confirmation after preview", async () => {
+  const c = new Commerce(":memory:");
+  try {
+    const a = c.create({
+      diet: "veg",
+      allergens: ["peanut"],
+      city: "Bengaluru",
+      budget: 500,
+    });
+    const dish = c.search(a.user, { max_price: 300 }).dishes[0];
+    const agent = new AgentSession(
+      c,
+      a.user,
+      fake(
+        calls(
+          ["add_to_cart", { dish_id: dish.id, quantity: 1 }],
+          ["preview_order", {}],
+        ),
+        { role: "assistant", content: "Ready." },
+      ),
+      "fake",
+    );
+    const first = await agent.chat("Order this dish");
+    assert.equal(first.confirmation_required, true);
+    assert.equal(
+      first.tool_calls.filter((t) => t.name === "preview_order").length,
+      1,
+    );
+    assert.throws(() => c.track(a.user), Problem);
+    const second = await agent.chat("yes");
+    assert.equal(second.confirmation_required, false);
+    assert.equal(second.tool_calls[0].name, "place_order");
+    assert.equal(c.track(a.user).status, "PLACED");
+  } finally {
+    c.db.close();
+  }
 });
-test('high totals require two separate affirmative turns',async()=>{
- const c=new Commerce(':memory:');
- try{
-  const a=c.create({diet:'veg',allergens:[],city:'Bengaluru',budget:500});
-  const dish=c.search(a.user).dishes[0];const quantity=Math.ceil(2001/dish.price);
-  const agent=new AgentSession(c,a.user,fake(calls(['add_to_cart',{dish_id:dish.id,quantity}],['preview_order',{}]),{role:'assistant',content:'Ready.'}),'fake');
-  await agent.chat('Order these for my office');
-  const firstYes=await agent.chat('yes');
-  assert.equal(firstYes.confirmation_required,true);
-  assert.equal(firstYes.tool_calls.length,0);
-  assert.throws(()=>c.track(a.user),Problem);
-  const secondYes=await agent.chat('yes');
-  assert.equal(secondYes.tool_calls[0].name,'place_order');
-  assert.equal(c.track(a.user).status,'PLACED');
- }finally{c.db.close();}
+test("high totals require two separate affirmative turns", async () => {
+  const c = new Commerce(":memory:");
+  try {
+    const a = c.create({
+      diet: "veg",
+      allergens: [],
+      city: "Bengaluru",
+      budget: 500,
+    });
+    const dish = c.search(a.user).dishes[0];
+    const quantity = Math.ceil(2001 / dish.price);
+    const agent = new AgentSession(
+      c,
+      a.user,
+      fake(
+        calls(
+          ["add_to_cart", { dish_id: dish.id, quantity }],
+          ["preview_order", {}],
+        ),
+        { role: "assistant", content: "Ready." },
+      ),
+      "fake",
+    );
+    await agent.chat("Order these for my office");
+    const firstYes = await agent.chat("yes");
+    assert.equal(firstYes.confirmation_required, true);
+    assert.equal(firstYes.tool_calls.length, 0);
+    assert.throws(() => c.track(a.user), Problem);
+    const secondYes = await agent.chat("yes");
+    assert.equal(secondYes.tool_calls[0].name, "place_order");
+    assert.equal(c.track(a.user).status, "PLACED");
+  } finally {
+    c.db.close();
+  }
 });
-test('cart changes invalidate a pending confirmation',async()=>{
- const c=new Commerce(':memory:');
- try{
-  const a=c.create({diet:'veg',allergens:[],city:'Bengaluru',budget:500});
-  const dish=c.search(a.user).dishes[0];
-  const agent=new AgentSession(c,a.user,fake(calls(['add_to_cart',{dish_id:dish.id}],['preview_order',{}]),{role:'assistant',content:'Ready.'},{role:'assistant',content:'Please preview again.'}),'fake');
-  await agent.chat('Order this');
-  c.add(a.user,dish.id,1);
-  const answer=await agent.chat('yes');
-  assert.equal(answer.tool_calls.some(t=>t.name==='place_order'),false);
-  assert.throws(()=>c.track(a.user),Problem);
- }finally{c.db.close();}
+test("cart changes invalidate a pending confirmation", async () => {
+  const c = new Commerce(":memory:");
+  try {
+    const a = c.create({
+      diet: "veg",
+      allergens: [],
+      city: "Bengaluru",
+      budget: 500,
+    });
+    const dish = c.search(a.user).dishes[0];
+    const agent = new AgentSession(
+      c,
+      a.user,
+      fake(
+        calls(["add_to_cart", { dish_id: dish.id }], ["preview_order", {}]),
+        { role: "assistant", content: "Ready." },
+        { role: "assistant", content: "Please preview again." },
+      ),
+      "fake",
+    );
+    await agent.chat("Order this");
+    c.add(a.user, dish.id, 1);
+    const answer = await agent.chat("yes");
+    assert.equal(
+      answer.tool_calls.some((t) => t.name === "place_order"),
+      false,
+    );
+    assert.throws(() => c.track(a.user), Problem);
+  } finally {
+    c.db.close();
+  }
 });

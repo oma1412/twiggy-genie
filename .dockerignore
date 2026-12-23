@@ -1,0 +1,12 @@
+.git
+.env
+.env.*
+!.env.example
+node_modules
+dist
+var
+data
+COMPETITION_SPEC.local.md
+*.db
+*.db-shm
+*.db-wal

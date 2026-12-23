@@ -563,11 +563,14 @@ function App() {
       await refreshOrder().catch(() => {});
     } catch (e) {
       setError(e instanceof Error ? e.message : "Chat failed");
+      const unavailable = (e as { status?: number }).status === 503;
       setChat((lines) => [
         ...lines,
         {
           role: "assistant",
-          text: "I could not complete that request. Please try again.",
+          text: unavailable
+            ? "AI chat needs LLM_API_KEY and LLM_MODEL on the server. You can still explore dishes and use the cart."
+            : "I could not complete that request. Please try again.",
         },
       ]);
     } finally {

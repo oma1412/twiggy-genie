@@ -8,7 +8,8 @@
     "start": "tsx src/server.ts",
     "test": "tsx --test test/*.test.ts",
     "build": "vite build",
-    "eval": "tsx src/eval.ts"
+    "eval": "tsx src/eval.ts",
+    "typecheck": "tsc --noEmit"
   },
   "engines": {
     "node": ">=24"
@@ -22,7 +23,7 @@
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "tailwindcss": "^4.3.5",
-    "zod": "^3.25.0"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/express": "^5.0.0",
