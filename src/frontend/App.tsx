@@ -27,7 +27,7 @@ import {
   ClipboardList,
   X,
 } from "lucide-react";
-import { makeRecording, transcribeRecording, type VoiceRecording } from "./voice.js";
+import { makeRecording, transcribeRecording, type VoiceRecording, type VoiceSignal } from "./voice.js";
 import { GroupPage } from "./GroupPage.js";
 
 type Profile = {
@@ -508,6 +508,10 @@ function App() {
   const [voiceStarting, setVoiceStarting] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
   const [voiceError, setVoiceError] = useState("");
+  const [voiceSignal, setVoiceSignal] = useState<VoiceSignal>("waiting");
+  const [voiceDevices, setVoiceDevices] = useState<MediaDeviceInfo[]>([]);
+  const [voiceDevice, setVoiceDevice] = useState("");
+  const [voiceDeviceName, setVoiceDeviceName] = useState("");
   const [traces, setTraces] = useState<Trace[]>([]);
   const [chatConfirmation, setChatConfirmation] = useState(false);
   const [checkout, setCheckout] = useState<Preview | null>(null);
@@ -520,6 +524,13 @@ function App() {
   const voiceEpoch = useRef(0);
   const voiceAbort = useRef<AbortController | null>(null);
   const voiceSupported = !!navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== "undefined";
+  const refreshVoiceDevices = async () => {
+    try {
+      const devices = await navigator.mediaDevices?.enumerateDevices();
+      setVoiceDevices((devices ?? []).filter((d) => d.kind === "audioinput" && d.deviceId && d.deviceId !== "default" && d.deviceId !== "communications"));
+    } catch { /* no device list until permission is granted */ }
+  };
+  useEffect(() => { if (voiceSupported) void refreshVoiceDevices(); }, [voiceSupported]);
   const cancelVoice = () => {
     voiceEpoch.current++;
     voiceRef.current?.cancel();
@@ -537,10 +548,13 @@ function App() {
     const epoch = ++voiceEpoch.current;
     setVoiceStarting(true);
     setVoiceError("");
+    setVoiceSignal("waiting");
     let stream: MediaStream | null = null;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream = await navigator.mediaDevices.getUserMedia({ audio: voiceDevice ? { deviceId: { exact: voiceDevice } } : true });
       if (epoch !== voiceEpoch.current) { stream.getTracks().forEach((track) => track.stop()); return; }
+      setVoiceDeviceName(stream.getAudioTracks()[0]?.label || "Selected microphone");
+      void refreshVoiceDevices();
       const failed = (message: string) => {
         if (epoch !== voiceEpoch.current) return;
         voiceRef.current = null;
@@ -562,7 +576,7 @@ function App() {
         } finally {
           if (epoch === voiceEpoch.current) { voiceAbort.current = null; setTranscribing(false); }
         }
-      }, failed);
+      }, failed, (signal) => { if (epoch === voiceEpoch.current) setVoiceSignal(signal); });
       setListening(true);
     } catch {
       stream?.getTracks().forEach((track) => track.stop());
@@ -1864,12 +1878,20 @@ function App() {
           <div className="voice-meta" aria-live="polite">
             {voiceSupported ? (
               <span>
-                {voiceError || (voiceStarting ? "Waiting for microphone permission..." : listening ? "Recording. Tap stop to send audio to Groq (15s max)." : transcribing ? "Transcribing with Groq Whisper..." : "Record Hindi + English. Stop to transcribe with Groq; review text before sending.")}
+                {voiceError || (voiceStarting ? "Waiting for microphone permission..." : listening ? (voiceSignal === "heard" ? "Input detected! Tap stop to transcribe." : voiceSignal === "quiet" ? "Recording: no signal yet. Speak close to the microphone." : "Recording. Tap stop to send audio to Groq (15s max).") : transcribing ? "Transcribing with Groq Whisper..." : "Record Hindi + English. Stop to transcribe with Groq; review text before sending.")}
               </span>
             ) : (
               <span>Microphone unavailable here. You can still type.</span>
             )}
           </div>
+          {voiceSupported && <div className="voice-device">
+            <label htmlFor="genie-microphone">Microphone</label>
+            <select id="genie-microphone" value={voiceDevice} onChange={(e) => { setVoiceDevice(e.target.value); setVoiceError(""); }} disabled={listening || voiceStarting || transcribing}>
+              <option value="">System default</option>
+              {voiceDevices.map((device, i) => <option key={device.deviceId} value={device.deviceId}>{device.label || ("Microphone " + (i + 1))}</option>)}
+            </select>
+          </div>}
+          {listening && voiceDeviceName && <p className="voice-device-name">Using: {voiceDeviceName}</p>}
           <p className="genie-footnote">
             <Check size={13} /> Verified tools · Simulated orders only
           </p>

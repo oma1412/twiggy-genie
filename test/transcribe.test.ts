@@ -5,7 +5,7 @@ import { once } from "node:events";
 import { Commerce } from "../src/commerce.js";
 import { createApp } from "../src/server.js";
 import { transcribeAudio, MAX_AUDIO_BYTES } from "../src/transcribe.js";
-import { transcribeRecording } from "../src/frontend/voice.js";
+import { transcribeRecording, inputHasSignal } from "../src/frontend/voice.js";
 
 test("Groq transcription uses only the configured provider and returns editable text", async () => {
   const originalKey = process.env.LLM_API_KEY;
@@ -70,4 +70,10 @@ test("voice client posts a recording only to transcription endpoint and returns 
   };
   const draft = await transcribeRecording(new Blob([new Uint8Array([1,2,3])], { type: "audio/webm" }), "fake-token", new AbortController().signal, request);
   assert.equal(draft, "yes confirm");
+});
+
+test("voice signal check distinguishes quiet input from a nonzero signal", () => {
+  assert.equal(inputHasSignal(new Float32Array(2048)), false);
+  assert.equal(inputHasSignal(new Float32Array([0.001, -0.001])), false);
+  assert.equal(inputHasSignal(new Float32Array([0.01, -0.01])), true);
 });

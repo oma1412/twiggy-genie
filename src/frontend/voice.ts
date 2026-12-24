@@ -59,11 +59,54 @@ export function createVoiceDraft(
 }
 
 export type VoiceRecording = { stop: () => void; cancel: () => void };
+export type VoiceSignal = "waiting" | "quiet" | "heard" | "unavailable";
+
+// Inspect input locally while the user is recording; never connect to speakers
+// or keep any audio samples after the signal check.
+export function inputHasSignal(samples: Float32Array): boolean {
+  if (!samples.length) return false;
+  let total = 0;
+  for (const sample of samples) total += sample * sample;
+  return Math.sqrt(total / samples.length) >= 0.005;
+}
+
+function monitorInput(stream: MediaStream, onSignal: (signal: VoiceSignal) => void) {
+  let context: AudioContext | undefined;
+  let timer: ReturnType<typeof setInterval> | undefined;
+  let measured = 0, audible = 0, previous: VoiceSignal = "waiting";
+  const report = (value: VoiceSignal) => {
+    if (value !== previous) { previous = value; onSignal(value); }
+  };
+  const close = () => {
+    if (timer) clearInterval(timer);
+    if (context && context.state !== "closed") void context.close().catch(() => {});
+  };
+  try {
+    context = new AudioContext();
+    const analyser = context.createAnalyser();
+    analyser.fftSize = 2048;
+    context.createMediaStreamSource(stream).connect(analyser);
+    const samples = new Float32Array(analyser.fftSize);
+    void context.resume().catch(() => report("unavailable"));
+    timer = setInterval(() => {
+      if (context?.state !== "running") return;
+      analyser.getFloatTimeDomainData(samples);
+      measured++;
+      if (inputHasSignal(samples)) audible++;
+      report(audible >= 2 ? "heard" : "quiet");
+    }, 100);
+  } catch {
+    close();
+    report("unavailable");
+  }
+  return { close, silent: () => measured >= 5 && audible < 2 };
+}
 
 export function makeRecording(
   stream: MediaStream,
   onRecorded: (blob: Blob) => void,
   onFailure: (message: string) => void,
+  onSignal: (signal: VoiceSignal) => void = () => {},
 ): VoiceRecording {
   const candidates = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus", "audio/mp4"];
   const mimeType = candidates.find((type) => MediaRecorder.isTypeSupported(type));
@@ -71,7 +114,8 @@ export function makeRecording(
   const chunks: Blob[] = [];
   let canceled = false;
   let timer: ReturnType<typeof setTimeout>;
-  const release = () => { clearTimeout(timer); stream.getTracks().forEach((track) => track.stop()); };
+  const monitor = monitorInput(stream, onSignal);
+  const release = () => { clearTimeout(timer); monitor.close(); stream.getTracks().forEach((track) => track.stop()); };
   const cancel = () => {
     canceled = true;
     if (recorder.state !== "inactive") recorder.stop();
@@ -84,6 +128,7 @@ export function makeRecording(
     if (!canceled) {
       const audio = new Blob(chunks, { type: recorder.mimeType.split(";")[0] || "audio/webm" });
       if (!audio.size) onFailure("No audio recorded. Try again or type.");
+      else if (monitor.silent()) onFailure("No microphone signal detected. Select the built-in microphone or check Windows Sound input.");
       else onRecorded(audio);
     }
     chunks.length = 0;
