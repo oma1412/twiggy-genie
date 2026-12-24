@@ -111,3 +111,24 @@ test("recording stop produces only a local preview, while cancel discards it", (
     else Reflect.deleteProperty(globalThis, "MediaRecorder");
   }
 });
+
+test("voice rate limit rejects excess authenticated uploads and does not charge unauthorized requests", async () => {
+  const commerce = new Commerce(":memory:");
+  const { token } = commerce.create({ diet: "veg", city: "Bengaluru", allergens: [], budget: 300 });
+  let calls = 0;
+  const server = createApp(commerce, undefined, async () => { calls++; return "vegetarian food"; }).listen(0, "127.0.0.1");
+  try {
+    await once(server, "listening");
+    const url = "http://127.0.0.1:" + (server.address() as {port:number}).port + "/api/voice/transcribe";
+    const send = (auth?: string) => fetch(url, { method: "POST", headers: { "Content-Type": "audio/webm", ...(auth ? { Authorization: "Bearer " + auth } : {}) }, body: new Uint8Array([1,2,3]) });
+    assert.equal((await send()).status, 401);
+    for (let i = 0; i < 10; i++) assert.equal((await send(token)).status, 200);
+    const limited = await send(token);
+    assert.equal(limited.status, 429);
+    assert.match((await limited.json()).error, /Twiggy voice limit reached/);
+    assert.ok(limited.headers.get("retry-after"));
+    assert.equal(calls, 10);
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
+});

@@ -24,3 +24,5 @@
 - 2026-12-25: AI-assisted microphone troubleshooting added a browser-local input-signal check and explicit microphone device selection; 28 automated tests, typecheck and Vite build passed. No claim of intelligible live microphone transcription yet.
 
 - 2026-12-25: AI-assisted local microphone playback preview and explicit transcription action separate hardware capture from provider processing. Recordings remain in browser memory until discarded, replaced, successfully transcribed, or logged out. 29 automated tests, TypeScript and Vite build passed; intelligible participant speech still needs confirmation.
+
+- 2026-12-25: Participant reported input detection with the preview flow and encountered Twiggy’s local voice limit. AI assistance clarified the rate-limit response and moved authentication before the limiter without changing the 10/hour threshold. All 30 automated tests and TypeScript checking passed. Intelligible Groq transcription still needs confirmation.

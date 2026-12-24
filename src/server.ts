@@ -17,7 +17,7 @@ export function createApp(c: Commerce, weather = new WeatherService(), transcrib
   app.disable("x-powered-by");
   app.set("trust proxy", Number(process.env.TRUST_PROXY_HOPS ?? 0));
   app.use(express.json({ limit: "64kb" }));
-  const limiter = (limit: number) =>
+  const limiter = (limit: number, message = "Too many requests. Please try again later.") =>
     rateLimit({
       windowMs: 60 * 60_000,
       limit,
@@ -26,16 +26,16 @@ export function createApp(c: Commerce, weather = new WeatherService(), transcrib
       handler: (_req, res) =>
         res
           .status(429)
-          .json({ error: "Too many requests. Please try again later." }),
+          .json({ error: message }),
     });
   const accountLimiter = limiter(60);
   const chatLimiter = limiter(60);
   const auth = (req: express.Request) =>
     c.authenticate(req.get("authorization"));
   const agents = new Map<string, AgentSession>();
-  const speechLimiter = limiter(10);
-  app.post("/api/voice/transcribe", speechLimiter,
-    (req, _res, next) => { auth(req); next(); },
+  const speechLimiter = limiter(10, "Twiggy voice limit reached (10 recordings per hour). Try again later, or type your request.");
+  app.post("/api/voice/transcribe",
+    (req, _res, next) => { auth(req); next(); }, speechLimiter,
     express.raw({ type: ["audio/webm", "audio/ogg", "audio/mp4", "audio/wav", "audio/mpeg"], limit: MAX_AUDIO_BYTES }),
     async (req, res) => {
       const mime = (req.get("content-type") ?? "").split(";")[0].toLowerCase();
