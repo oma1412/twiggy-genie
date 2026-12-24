@@ -15,6 +15,8 @@ flowchart LR
 
 The Express process serves the built React assets and the API from the same origin. Node 24's built-in SQLite keeps per-user state durable without a separate database service. Each token is random, stored as a SHA-256 hash and mapped to one user. Signup passwords use scrypt with a per-password salt. The competition dataset is read from DATA_PATH at startup and retains its original IDs; it is never copied into the image or Git.
 
+The React workspace keeps Restaurants, Menu, Cart, Orders and Profile as dedicated same-window views using hash history. The shared header and right-side Genie stay mounted across views; the chat messages scroll independently from the page and the composer remains visible. Route changes reset page scroll, including after initial profile loading. The search view ranks dish-name matches ahead of restaurant-name matches within the returned catalog page. A time-of-day suggestion uses the browser clock and the saved diet and budget, then follows the same agent and confirmation path as typed chat.
+
 ## Commerce and safety path
 
 1. Search filters the user's city, open restaurants, diet and allergens before returning dishes. Restaurant descriptions are omitted from search and menu tool output because the dataset includes prompt injections.
@@ -38,5 +40,5 @@ src/eval.ts starts the HTTP app locally, creates a fresh evaluation token for ea
 - SQLite and in-memory agent sessions suit one process. Multi-instance deployment needs shared storage and session handling.
 - The browser stores its bearer token in localStorage for a simple demo. Account and chat endpoints use an in-memory per-IP hourly rate limiter. A public service should move to hardened session cookies and add HTTPS, account recovery and shared rate limiting if scaled beyond one process.
 - The address field is free text; accurate address geocoding is not implemented. Explicit lat/lng is supported by the API.
-- The measured first-25 baseline was 22/25 with zero recorded constraint violations. A later targeted intent 9 rerun passed after prompt refinement; the complete set has not been rerun under the final prompt. Exact requested biryanis are absent from the specified cities in intents 5 and 15.
+- The complete first-25 rerun was 23/25 with zero recorded constraint violations. Intent 9 passed after prompt refinement. Exact requested biryanis are absent from the specified cities in intents 5 and 15; the agent does not silently replace them. The scenario checks inspect outcomes and constraints but cannot prove every sentence of model-written recommendation text.
 - The Docker image excludes private data. Deployment requires a private catalog mount and persistent database volume. No live endpoint has been verified.

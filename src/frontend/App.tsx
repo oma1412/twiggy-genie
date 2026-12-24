@@ -104,11 +104,7 @@ const DIET_LABELS = {
   eggetarian: "Eggetarian",
   nonveg: "Non-vegetarian",
 };
-const PROMPTS = [
-  "A spicy veg dinner under ₹300",
-  "Something Jain and quick",
-  "Find me a dairy-free dessert",
-];
+const PROMPTS = ["Something Jain and quick", "Find me a dairy-free dessert"];
 const money = (n: number) => "₹" + n.toLocaleString("en-IN");
 const visual = (name: string) => {
   const n = name.toLowerCase();
@@ -488,16 +484,25 @@ function App() {
   const [error, setError] = useState("");
   const chatScroll = useRef<HTMLDivElement>(null);
   const navigate = (next: Page) => {
-    window.location.hash = next;
+    if (window.location.hash !== `#${next}`)
+      window.history.pushState(null, "", `#${next}`);
     setPage(next);
     setError("");
+    window.scrollTo(0, 0);
   };
   useEffect(() => {
     const sync = () => setPage(pageFromHash());
+    window.addEventListener("popstate", sync);
     window.addEventListener("hashchange", sync);
-    return () => window.removeEventListener("hashchange", sync);
+    return () => {
+      window.removeEventListener("popstate", sync);
+      window.removeEventListener("hashchange", sync);
+    };
   }, []);
-  useEffect(() => { window.scrollTo({ top: 0, behavior: "auto" }); }, [page]);
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => window.scrollTo(0, 0));
+    return () => cancelAnimationFrame(frame);
+  }, [page, loading]);
   useEffect(() => {
     if (chatScroll.current)
       chatScroll.current.scrollTop = chatScroll.current.scrollHeight;
@@ -506,6 +511,20 @@ function App() {
     () => cart?.items.reduce((n, i) => n + i.quantity, 0) ?? 0,
     [cart],
   );
+  const mealPrompt = useMemo(() => {
+    const hour = new Date().getHours();
+    const meal = hour < 11 ? "breakfast" : hour < 16 ? "lunch" : "dinner";
+    const diet =
+      user?.profile.diet === "jain"
+        ? "Jain"
+        : user?.profile.diet === "nonveg"
+          ? "non-vegetarian"
+          : user?.profile.diet === "eggetarian"
+            ? "eggetarian"
+            : "vegetarian";
+    const article = diet === "eggetarian" ? "an" : "a";
+    return `Suggest ${article} ${diet} ${meal} under ${money(user?.profile.budget ?? 500)}`;
+  }, [user?.profile.diet, user?.profile.budget]);
   const clearSession = () => {
     localStorage.removeItem("twiggy-token");
     setToken("");
@@ -548,7 +567,16 @@ function App() {
         "/api/restaurants?" + params.toString(),
         token,
       );
-      setDishes(found.dishes);
+      const term = q.trim().toLocaleLowerCase();
+      setDishes(
+        term
+          ? [...found.dishes].sort(
+              (a, b) =>
+                Number(b.name.toLocaleLowerCase().includes(term)) -
+                Number(a.name.toLocaleLowerCase().includes(term)),
+            )
+          : found.dishes,
+      );
       setRestaurants(found.restaurants);
     } finally {
       setCatalogBusy(false);
@@ -603,7 +631,9 @@ function App() {
         try {
           const latest = await api<Order>("/api/orders/latest", token);
           if (active) setOrder(latest);
-        } catch { if (active) setOrder(null); }
+        } catch {
+          if (active) setOrder(null);
+        }
       } catch (e) {
         if (active) {
           if ((e as { status?: number }).status === 401) clearSession();
@@ -888,85 +918,115 @@ function App() {
             </div>
           ) : page === "restaurants" ? (
             <>
-              {!submittedQuery && <>
-              <section className="page-hero">
-                <div className="hero-copy">
-                  <span className="eyebrow">GOOD FOOD, MADE PERSONAL</span>
-                  <h1>
-                    Find something <em>worth craving.</em>
-                  </h1>
-                  <p>
-                    Explore open restaurants and dishes chosen for your diet,
-                    city and budget.
-                  </p>
-                  <div className="hero-buttons">
-                    <button
-                      className="primary-button"
-                      onClick={() => void openMenu(directory[0]?.id ?? "")}
-                      disabled={!directory.length}
-                    >
-                      Explore a menu <ArrowRight size={17} />
-                    </button>
-                    <span>
-                      <Check size={16} /> Every order is simulated
-                    </span>
-                  </div>
-                </div>
-                <div className="hero-art" aria-hidden="true">
-                  <div className="hero-plate">🍛</div>
-                  <div className="hero-spark one">✦</div>
-                  <div className="hero-spark two">✦</div>
-                  <span className="hero-badge">
-                    Fresh picks
-                    <br />
-                    <strong>for you</strong>
-                  </span>
-                </div>
-              </section>
-              <section className="page-section">
-                <div className="section-heading">
-                  <div>
-                    <span className="eyebrow">EXPLORE YOUR CITY</span>
-                    <h2>Restaurants in {user?.profile.city}</h2>
-                    <p>
-                      Open kitchens and familiar favorites, all in one place.
-                    </p>
-                  </div>
-                  <span className="result-count">{directory.length} open</span>
-                </div>
-                <div className="restaurant-grid">
-                  {directory.map((restaurant, index) => (
-                    <button
-                      key={restaurant.id}
-                      className="restaurant-card"
-                      onClick={() => void openMenu(restaurant.id)}
-                    >
-                      <span className={`restaurant-art tone-${index % 4}`}>
-                        <UtensilsCrossed size={29} strokeWidth={1.5} />
-                      </span>
-                      <span className="restaurant-info">
-                        <small>{restaurant.cuisine}</small>
-                        <strong>{restaurant.name}</strong>
+              {!submittedQuery && (
+                <>
+                  <section className="page-hero">
+                    <div className="hero-copy">
+                      <span className="eyebrow">GOOD FOOD, MADE PERSONAL</span>
+                      <h1>
+                        Find something <em>worth craving.</em>
+                      </h1>
+                      <p>
+                        Explore open restaurants and dishes chosen for your
+                        diet, city and budget.
+                      </p>
+                      <div className="hero-buttons">
+                        <button
+                          className="primary-button"
+                          onClick={() => void openMenu(directory[0]?.id ?? "")}
+                          disabled={!directory.length}
+                        >
+                          Explore a menu <ArrowRight size={17} />
+                        </button>
                         <span>
-                          <Star size={14} fill="currentColor" />{" "}
-                          {restaurant.rating.toFixed(1)} <i /> {restaurant.city}
+                          <Check size={16} /> Every order is simulated
                         </span>
+                      </div>
+                    </div>
+                    <div className="hero-art" aria-hidden="true">
+                      <div className="hero-plate">🍛</div>
+                      <div className="hero-spark one">✦</div>
+                      <div className="hero-spark two">✦</div>
+                      <span className="hero-badge">
+                        Fresh picks
+                        <br />
+                        <strong>for you</strong>
                       </span>
-                      <ArrowUpRight className="restaurant-arrow" size={19} />
-                    </button>
-                  ))}
-                </div>
-              </section>
-              </>}
-              <section className={submittedQuery ? "search-results" : "page-section"}>
+                    </div>
+                  </section>
+                  <section className="page-section">
+                    <div className="section-heading">
+                      <div>
+                        <span className="eyebrow">EXPLORE YOUR CITY</span>
+                        <h2>Restaurants in {user?.profile.city}</h2>
+                        <p>
+                          Open kitchens and familiar favorites, all in one
+                          place.
+                        </p>
+                      </div>
+                      <span className="result-count">
+                        {directory.length} open
+                      </span>
+                    </div>
+                    <div className="restaurant-grid">
+                      {directory.map((restaurant, index) => (
+                        <button
+                          key={restaurant.id}
+                          className="restaurant-card"
+                          onClick={() => void openMenu(restaurant.id)}
+                        >
+                          <span className={`restaurant-art tone-${index % 4}`}>
+                            <UtensilsCrossed size={29} strokeWidth={1.5} />
+                          </span>
+                          <span className="restaurant-info">
+                            <small>{restaurant.cuisine}</small>
+                            <strong>{restaurant.name}</strong>
+                            <span>
+                              <Star size={14} fill="currentColor" />{" "}
+                              {restaurant.rating.toFixed(1)} <i />{" "}
+                              {restaurant.city}
+                            </span>
+                          </span>
+                          <ArrowUpRight
+                            className="restaurant-arrow"
+                            size={19}
+                          />
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                </>
+              )}
+              <section
+                className={submittedQuery ? "search-results" : "page-section"}
+              >
                 <div className="section-heading">
                   <div>
-                    <span className="eyebrow">{submittedQuery ? "SEARCH RESULTS" : "CURATED FOR YOU"}</span>
-                    <h2>{submittedQuery ? `Results for “${submittedQuery}”` : "Explore the menu"}</h2>
+                    <span className="eyebrow">
+                      {submittedQuery ? "SEARCH RESULTS" : "CURATED FOR YOU"}
+                    </span>
+                    <h2>
+                      {submittedQuery
+                        ? `Results for “${submittedQuery}”`
+                        : "Explore the menu"}
+                    </h2>
                     <p>Every dish shown respects your profile restrictions.</p>
                   </div>
                   <div className="search-result-actions">
-                    {submittedQuery && <button className="text-button" onClick={() => { setQuery(""); setSubmittedQuery(""); void fetchCatalog(priceCap, "").catch((err) => setError(String(err))); }}><X size={15} /> Clear search</button>}
+                    {submittedQuery && (
+                      <button
+                        className="text-button"
+                        onClick={() => {
+                          setQuery("");
+                          setSubmittedQuery("");
+                          void fetchCatalog(priceCap, "").catch((err) =>
+                            setError(String(err)),
+                          );
+                        }}
+                      >
+                        <X size={15} /> Clear search
+                      </button>
+                    )}
                     <span className="result-count">{dishes.length} dishes</span>
                   </div>
                 </div>
@@ -1538,7 +1598,7 @@ function App() {
                   I can help you find food, build a cart and check your choices.
                 </p>
                 <div className="prompt-list">
-                  {PROMPTS.map((prompt) => (
+                  {[mealPrompt, ...PROMPTS].map((prompt) => (
                     <button
                       key={prompt}
                       onClick={() => void send(prompt)}
