@@ -60,6 +60,20 @@ test("HTTP signup, profile, filtered catalog and simulated checkout stay isolate
       budget: 600,
     });
     assert.equal(updated.body.profile.budget, 600);
+    const directory = await call("/api/restaurant-directory", token);
+    assert.equal(directory.status, 200);
+    assert.ok(directory.body.length > 0);
+    assert.ok(
+      directory.body.every(
+        (restaurant: any) =>
+          restaurant.city === "Bengaluru" && restaurant.is_open,
+      ),
+    );
+    assert.ok(
+      directory.body.every(
+        (restaurant: any) => !Object.hasOwn(restaurant, "description"),
+      ),
+    );
     const catalog = await call(
       "/api/restaurants?max_price=300&min_rating=4&max_eta_minutes=60",
       token,

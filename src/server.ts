@@ -59,6 +59,18 @@ export function createApp(c: Commerce) {
   app.put("/api/profile", (req, res) =>
     res.json(c.updateProfile(auth(req), req.body)),
   );
+  app.get("/api/restaurant-directory", (req, res) => {
+    const user = auth(req);
+    res.json(
+      c.restaurants
+        .filter(
+          (restaurant) =>
+            restaurant.city === user.profile.city && restaurant.is_open,
+        )
+        .sort((a, b) => b.rating - a.rating || a.name.localeCompare(b.name))
+        .map((restaurant) => c.publicRestaurant(restaurant)),
+    );
+  });
   app.get("/api/restaurants", (req, res) =>
     res.json(c.search(auth(req), req.query)),
   );

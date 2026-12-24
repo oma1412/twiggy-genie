@@ -15,11 +15,13 @@
     "node": ">=24"
   },
   "dependencies": {
+    "@fontsource-variable/dm-sans": "^5.3.1",
     "@modelcontextprotocol/sdk": "^1.27.0",
     "@tailwindcss/vite": "^4.3.5",
     "dotenv": "^17.0.0",
     "express": "^5.1.0",
     "express-rate-limit": "^8.7.6",
+    "lucide-react": "^1.96.0",
     "openai": "^6.0.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
