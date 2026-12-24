@@ -557,3 +557,10 @@ h1, h2, h3, strong, b { color: #273b32; }
   border-radius: 5px; color: #52675a; background: #f7faf7; font-size: 11px;
 }
 .voice-device-name { margin: 0; padding: 0 16px 5px; color: #52675a; font-size: 11px; }
+
+.voice-preview { display: grid; gap: 5px; padding: 6px 16px 8px; font-size: 11px; color: #52675a; }
+.voice-preview audio { width: 100%; height: 35px; }
+.voice-preview-actions { display: flex; gap: 6px; justify-content: flex-end; }
+.voice-preview-actions button { border: 1px solid #dce9df; border-radius: 6px; padding: 5px 8px; background: #f2f8f2; color: #52675a; font: inherit; }
+.voice-preview-actions button:last-child { background: #f07545; color: white; border-color: #f07545; }
+.voice-preview-actions button:disabled { opacity: .5; }

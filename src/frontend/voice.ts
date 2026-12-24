@@ -104,7 +104,7 @@ function monitorInput(stream: MediaStream, onSignal: (signal: VoiceSignal) => vo
 
 export function makeRecording(
   stream: MediaStream,
-  onRecorded: (blob: Blob) => void,
+  onRecorded: (blob: Blob, quiet: boolean) => void,
   onFailure: (message: string) => void,
   onSignal: (signal: VoiceSignal) => void = () => {},
 ): VoiceRecording {
@@ -128,14 +128,13 @@ export function makeRecording(
     if (!canceled) {
       const audio = new Blob(chunks, { type: recorder.mimeType.split(";")[0] || "audio/webm" });
       if (!audio.size) onFailure("No audio recorded. Try again or type.");
-      else if (monitor.silent()) onFailure("No microphone signal detected. Select the built-in microphone or check Windows Sound input.");
-      else onRecorded(audio);
+      else onRecorded(audio, monitor.silent());
     }
     chunks.length = 0;
   };
   try { recorder.start(); }
   catch (err) { release(); throw err; }
-  timer = setTimeout(() => { cancel(); onFailure("Recording limit is 15 seconds. Please try a shorter request."); }, 15000);
+  timer = setTimeout(() => { if (recorder.state !== "inactive") recorder.stop(); }, 30000);
   return { stop: () => { if (recorder.state !== "inactive") recorder.stop(); }, cancel };
 }
 

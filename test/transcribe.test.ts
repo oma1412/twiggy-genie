@@ -5,7 +5,7 @@ import { once } from "node:events";
 import { Commerce } from "../src/commerce.js";
 import { createApp } from "../src/server.js";
 import { transcribeAudio, MAX_AUDIO_BYTES } from "../src/transcribe.js";
-import { transcribeRecording, inputHasSignal } from "../src/frontend/voice.js";
+import { transcribeRecording, inputHasSignal, makeRecording } from "../src/frontend/voice.js";
 
 test("Groq transcription uses only the configured provider and returns editable text", async () => {
   const originalKey = process.env.LLM_API_KEY;
@@ -76,4 +76,38 @@ test("voice signal check distinguishes quiet input from a nonzero signal", () =>
   assert.equal(inputHasSignal(new Float32Array(2048)), false);
   assert.equal(inputHasSignal(new Float32Array([0.001, -0.001])), false);
   assert.equal(inputHasSignal(new Float32Array([0.01, -0.01])), true);
+});
+
+test("recording stop produces only a local preview, while cancel discards it", () => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, "MediaRecorder");
+  let stops = 0;
+  class FakeRecorder {
+    static isTypeSupported = () => true;
+    mimeType = "audio/webm";
+    state = "inactive";
+    ondataavailable?: (event: { data: Blob }) => void;
+    onstop?: () => void;
+    start() { this.state = "recording"; }
+    stop() {
+      this.state = "inactive";
+      this.ondataavailable?.({ data: new Blob([new Uint8Array([1, 2, 3])], { type: this.mimeType }) });
+      this.onstop?.();
+    }
+  }
+  Object.defineProperty(globalThis, "MediaRecorder", { configurable: true, value: FakeRecorder });
+  try {
+    const stream = { getTracks: () => [{ stop: () => { stops++; } }] } as unknown as MediaStream;
+    const previews: Blob[] = [];
+    const recording = makeRecording(stream, blob => previews.push(blob), message => assert.fail(message));
+    assert.equal(previews.length, 0);
+    recording.stop();
+    assert.equal(previews.length, 1);
+    assert.equal(previews[0].size, 3);
+    assert.equal(stops, 1);
+    makeRecording(stream, blob => previews.push(blob), message => assert.fail(message)).cancel();
+    assert.equal(previews.length, 1);
+  } finally {
+    if (original) Object.defineProperty(globalThis, "MediaRecorder", original);
+    else Reflect.deleteProperty(globalThis, "MediaRecorder");
+  }
 });

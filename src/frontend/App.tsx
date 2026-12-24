@@ -512,6 +512,13 @@ function App() {
   const [voiceDevices, setVoiceDevices] = useState<MediaDeviceInfo[]>([]);
   const [voiceDevice, setVoiceDevice] = useState("");
   const [voiceDeviceName, setVoiceDeviceName] = useState("");
+  const [voiceClip, setVoiceClip] = useState<{ audio: Blob; url: string; quiet: boolean } | null>(null);
+  const voiceClipUrl = useRef<string | null>(null);
+  const discardVoiceClip = () => {
+    if (voiceClipUrl.current) URL.revokeObjectURL(voiceClipUrl.current);
+    voiceClipUrl.current = null;
+    setVoiceClip(null);
+  };
   const [traces, setTraces] = useState<Trace[]>([]);
   const [chatConfirmation, setChatConfirmation] = useState(false);
   const [checkout, setCheckout] = useState<Preview | null>(null);
@@ -538,7 +545,26 @@ function App() {
     voiceAbort.current?.abort();
     voiceAbort.current = null;
   };
-  useEffect(() => () => cancelVoice(), []);
+  useEffect(() => () => {
+    cancelVoice();
+    if (voiceClipUrl.current) URL.revokeObjectURL(voiceClipUrl.current);
+  }, []);
+  const sendVoiceClip = async () => {
+    if (!voiceClip || listening || voiceStarting || transcribing || busy) return;
+    const epoch = voiceEpoch.current;
+    setVoiceError("");
+    setTranscribing(true);
+    const abort = new AbortController();
+    voiceAbort.current = abort;
+    try {
+      const draft = await transcribeRecording(voiceClip.audio, token, abort.signal);
+      if (epoch === voiceEpoch.current) { setMessage(draft); discardVoiceClip(); }
+    } catch (e) {
+      if (epoch === voiceEpoch.current) setVoiceError(e instanceof Error ? e.message : "Transcription unavailable. Try again or type.");
+    } finally {
+      if (epoch === voiceEpoch.current) { voiceAbort.current = null; setTranscribing(false); }
+    }
+  };
   const toggleVoice = async () => {
     if (listening) {
       voiceRef.current?.stop();
@@ -546,6 +572,7 @@ function App() {
     }
     if (!voiceSupported || voiceStarting || transcribing || busy) return;
     const epoch = ++voiceEpoch.current;
+    discardVoiceClip();
     setVoiceStarting(true);
     setVoiceError("");
     setVoiceSignal("waiting");
@@ -561,21 +588,14 @@ function App() {
         setListening(false);
         setVoiceError(message);
       };
-      voiceRef.current = makeRecording(stream, async (audio) => {
+      voiceRef.current = makeRecording(stream, (audio, quiet) => {
         if (epoch !== voiceEpoch.current) return;
         voiceRef.current = null;
         setListening(false);
-        setTranscribing(true);
-        const abort = new AbortController();
-        voiceAbort.current = abort;
-        try {
-          const draft = await transcribeRecording(audio, token, abort.signal);
-          if (epoch === voiceEpoch.current) setMessage(draft);
-        } catch (e) {
-          if (epoch === voiceEpoch.current) setVoiceError(e instanceof Error ? e.message : "Transcription unavailable. Try again or type.");
-        } finally {
-          if (epoch === voiceEpoch.current) { voiceAbort.current = null; setTranscribing(false); }
-        }
+        const url = URL.createObjectURL(audio);
+        voiceClipUrl.current = url;
+        setVoiceClip({ audio, url, quiet });
+        if (quiet) setVoiceError("Very quiet input detected. Play your recording to check the microphone.");
       }, failed, (signal) => { if (epoch === voiceEpoch.current) setVoiceSignal(signal); });
       setListening(true);
     } catch {
@@ -629,6 +649,7 @@ function App() {
   }, [user?.profile.diet, user?.profile.budget]);
   const clearSession = () => {
     cancelVoice();
+    discardVoiceClip();
     setListening(false);
     setVoiceStarting(false);
     setTranscribing(false);
@@ -1861,9 +1882,9 @@ function App() {
               disabled={!voiceSupported || busy || voiceStarting || transcribing}
               onClick={toggleVoice}
               type="button"
-              aria-label={listening ? "Stop and transcribe with Groq" : "Start voice recording"}
+              aria-label={listening ? "Stop voice recording" : "Start voice recording"}
               aria-pressed={listening}
-              title={voiceSupported ? "Record speech, then stop to transcribe with Groq" : "Microphone unavailable in this browser"}
+              title={voiceSupported ? "Record speech; stop to preview locally" : "Microphone unavailable in this browser"}
             >
               {listening ? <MicOff size={18} /> : <Mic size={18} />}
             </button>
@@ -1878,7 +1899,7 @@ function App() {
           <div className="voice-meta" aria-live="polite">
             {voiceSupported ? (
               <span>
-                {voiceError || (voiceStarting ? "Waiting for microphone permission..." : listening ? (voiceSignal === "heard" ? "Input detected! Tap stop to transcribe." : voiceSignal === "quiet" ? "Recording: no signal yet. Speak close to the microphone." : "Recording. Tap stop to send audio to Groq (15s max).") : transcribing ? "Transcribing with Groq Whisper..." : "Record Hindi + English. Stop to transcribe with Groq; review text before sending.")}
+                {voiceError || (voiceStarting ? "Waiting for microphone permission..." : listening ? (voiceSignal === "heard" ? "Input detected! Tap stop to review your recording." : voiceSignal === "quiet" ? "Recording: no signal yet. Speak close to the microphone." : "Recording. Tap stop to review (30s max).") : transcribing ? "Transcribing with Groq Whisper..." : "Record Hindi + English, then preview locally before sending to Groq.")}
               </span>
             ) : (
               <span>Microphone unavailable here. You can still type.</span>
@@ -1892,6 +1913,15 @@ function App() {
             </select>
           </div>}
           {listening && voiceDeviceName && <p className="voice-device-name">Using: {voiceDeviceName}</p>}
+          {voiceClip && <div className="voice-preview">
+            <span>Listen to your recording before sending it to Groq.</span>
+            <audio controls src={voiceClip.url} preload="metadata" aria-label="Local microphone recording" />
+            <div className="voice-preview-actions">
+              <button type="button" onClick={discardVoiceClip} disabled={transcribing}>Discard</button>
+              <button type="button" onClick={sendVoiceClip} disabled={transcribing || busy}>{transcribing ? "Transcribing..." : "Transcribe with Groq"}</button>
+            </div>
+            {voiceClip.quiet && <span>If you cannot hear your voice, check Windows input volume or select another microphone.</span>}
+          </div>}
           <p className="genie-footnote">
             <Check size={13} /> Verified tools · Simulated orders only
           </p>
