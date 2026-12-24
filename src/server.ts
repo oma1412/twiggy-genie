@@ -10,7 +10,8 @@ import { makeMcp } from "./mcp.js";
 import { createAgentSession, AgentSession } from "./agent.js";
 import { contextSuggestions, WeatherService } from "./weather.js";
 import { GroupOrders } from "./group.js";
-export function createApp(c: Commerce, weather = new WeatherService()) {
+import { transcribeAudio, MAX_AUDIO_BYTES, type Transcriber } from "./transcribe.js";
+export function createApp(c: Commerce, weather = new WeatherService(), transcriber: Transcriber = transcribeAudio) {
   const app = express();
   const groups = new GroupOrders(c);
   app.disable("x-powered-by");
@@ -32,6 +33,18 @@ export function createApp(c: Commerce, weather = new WeatherService()) {
   const auth = (req: express.Request) =>
     c.authenticate(req.get("authorization"));
   const agents = new Map<string, AgentSession>();
+  const speechLimiter = limiter(10);
+  app.post("/api/voice/transcribe", speechLimiter,
+    (req, _res, next) => { auth(req); next(); },
+    express.raw({ type: ["audio/webm", "audio/ogg", "audio/mp4", "audio/wav", "audio/mpeg"], limit: MAX_AUDIO_BYTES }),
+    async (req, res) => {
+      const mime = (req.get("content-type") ?? "").split(";")[0].toLowerCase();
+      if (!Buffer.isBuffer(req.body) || !req.body.length)
+        throw new Problem(400, "A short audio recording is required");
+      const text = await transcriber(req.body, mime);
+      res.json({ text });
+    },
+  );
   app.get("/health", (_req, res) =>
     res.json({
       ok: true,
@@ -259,7 +272,7 @@ export function createApp(c: Commerce, weather = new WeatherService()) {
           ? err.status
           : err instanceof z.ZodError
             ? 400
-            : err.status === 400
+            : [400, 413, 415].includes(err.status)
               ? 400
               : 500;
       res

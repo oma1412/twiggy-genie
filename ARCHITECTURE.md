@@ -1,9 +1,10 @@
-﻿# Architecture
+# Architecture
 
 ~~~mermaid
 flowchart LR
   Browser[React UI] -->|Bearer token| API[Express REST API]
-  Browser -->|optional speech draft| BrowserSpeech[Browser Web Speech recognition]
+  Browser -->|optional voice recording| API
+  API -->|audio transcription| Whisper[Groq Whisper]
   Browser -->|chat turn| Agent[LLM agent session]
   Agent -->|OpenAI-compatible chat API| Model[Configured model]
   Agent -->|MCP client| MCP[MCP server: eight tools]
@@ -21,7 +22,7 @@ flowchart LR
 
 The Express process serves the built React assets and the API from the same origin. Node 24's built-in SQLite keeps per-user state durable without a separate database service. Each token is random, stored as a SHA-256 hash and mapped to one user. Signup passwords use scrypt with a per-password salt. The competition dataset is read from DATA_PATH at startup and retains its original IDs; it is never copied into the image or Git.
 
-The React workspace keeps Restaurants, Menu, Cart, Group order, Orders and Profile as dedicated same-window views using hash history. The shared header and right-side Genie stay mounted across views; the chat messages scroll independently from the page and the composer remains visible. Route changes reset page scroll, including after initial profile loading. The search view ranks dish-name matches ahead of restaurant-name matches within the returned catalog page. Context suggestions use Asia/Kolkata time, saved city, diet, allergens and budget, and current Open-Meteo conditions when available. The server validates observation shape and freshness, caches success for ten minutes and failure for one minute, and omits weather claims when lookup fails. It shows only eligible dishes; an add goes through the existing guarded cart path. Browser speech recognition inserts a hi-IN or en-IN transcript into the editable chat input; speech callbacks never submit a chat turn.
+The React workspace keeps Restaurants, Menu, Cart, Group order, Orders and Profile as dedicated same-window views using hash history. The shared header and right-side Genie stay mounted across views; the chat messages scroll independently from the page and the composer remains visible. Route changes reset page scroll, including after initial profile loading. The search view ranks dish-name matches ahead of restaurant-name matches within the returned catalog page. Context suggestions use Asia/Kolkata time, saved city, diet, allergens and budget, and current Open-Meteo conditions when available. The server validates observation shape and freshness, caches success for ten minutes and failure for one minute, and omits weather claims when lookup fails. It shows only eligible dishes; an add goes through the existing guarded cart path. The microphone records a short opt-in audio clip; explicit Stop sends it to Groq Whisper via the authenticated API, and the transcript appears in an editable chat input without submitting a chat turn.
 
 ## Group ordering
 
@@ -54,6 +55,10 @@ src/eval.ts starts the HTTP app locally, creates a fresh evaluation token for ea
 - The address field is free text; accurate address geocoding is not implemented. Explicit lat/lng is supported by the API.
 - The complete first-25 rerun was 23/25 with zero recorded constraint violations. Intent 9 passed after prompt refinement. Exact requested biryanis are absent from the specified cities in intents 5 and 15; the agent does not silently replace them. The scenario checks inspect outcomes and constraints but cannot prove every sentence of model-written recommendation text.
 - The Docker image excludes private data. Deployment requires a private catalog mount and persistent database volume. No live endpoint has been verified. The bonus version's image could not be rebuilt on 2026-12-25 because the local WSL2 backend reported disabled virtualization; the previous version's container check does not validate this image.
-- Speech recognition support and bilingual accuracy depend on the browser and its speech service; live microphone transcription was not tested on 2026-12-25. Users can always type, and speech alone cannot confirm an order.
+- Microphone capture requires a secure context and permission; bilingual accuracy depends on the Groq transcription model, which was verified available but not yet exercised with the participant microphone. Users can always type, and speech alone cannot confirm an order.
 - Weather lookup uses supported city centroids and a short timeout; the time/profile fallback does not claim current conditions. The weather API needs outbound HTTPS in the deployed host.
 - Group suggestions are deterministic catalog filters, not a separate LLM agent. They do not change personal carts or the eight-tool MCP surface. The invite code grants group-member access to anyone authenticated in the same city who has it; share codes only with intended participants.
+
+## Voice transcription recovery
+
+Browser Web Speech recognition failed on the participant laptop. The revised microphone uses MediaRecorder and a separate bearer-authenticated POST /api/voice/transcribe endpoint. A user initiates recording and explicitly stops it to send audio for transcription to the configured Groq Whisper Large V3 Turbo model; no automatic chat submit or order placement occurs. The UI explains the transmission before recording. Recording duration is capped at 15 seconds, and the server accepts up to 2 MB from supported audio MIME types, with a 20-second provider timeout and per-IP request limits. The request is not saved on disk. Text-only fallback remains. Tests use mocked provider responses, and the configured Whisper model was found available from Groq; live microphone capture/transcription still requires participant verification.

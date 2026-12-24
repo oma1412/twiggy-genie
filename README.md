@@ -6,7 +6,7 @@ Twiggy Genie helps users find meals that match their preferences, budget and die
 
 | Catalog | Automated tests | Real AI evaluation | Safety |
 | --- | --- | --- | --- |
-| 120 restaurants · 3,000 dishes | 24/24 passed | 23/25 passed (92%) | 0 recorded constraint violations in the latest run |
+| 120 restaurants · 3,000 dishes | 27/27 passed | 23/25 passed (92%) | 0 recorded constraint violations in the latest run |
 
 **Deployment status:** Local browser demo verified; public application link pending.
 
@@ -16,7 +16,7 @@ Twiggy Genie helps users find meals that match their preferences, budget and die
 - Explore restaurants and dishes, or ask the AI to find a suitable meal in natural language.
 - Add items to the cart, change quantities, and review the price and estimated arrival time.
 - Preview an order, explicitly confirm it, and track or cancel the simulated order.
-- Dictate a Hindi/English chat draft when browser speech recognition is available, edit it, then choose whether to send it.
+- Record a short Hindi/English chat draft, transcribe with Groq Whisper, edit it, then choose whether to send it.
 - Start or join a group order with per-person selections and restrictions under one shared budget.
 - See eligible meal ideas based on India time and current city weather when Open-Meteo responds, or time-based ideas when it does not.
 
@@ -87,7 +87,7 @@ Detailed design decisions: [ARCHITECTURE.md](ARCHITECTURE.md). AI-assisted devel
 | M4 LLM agent | Live connection verified | Groq GPT-OSS 120B used MCP tools in real chat; browser preview and later simulated placement succeeded; multi-turn fake-model tests pass |
 | M5 guardrails | Implemented and tested | Diet/allergen and availability checks, user/cart-bound single-use preview ID, later-turn explicit yes, second yes above ₹2,000; zero recorded constraint violations in the latest 25-intent run |
 | M6 evaluation | Measured rerun, 2 failures | First 25 supplied intents over HTTP with real Groq model: 23/25 scenario checks passed; details below |
-| Bonus: Hinglish voice | Implemented; live audio not tested | Browser speech draft in hi-IN or en-IN, editable before manual send; typed fallback; unit tests cover transcript and errors |
+| Bonus: Hinglish voice | Groq Whisper recording and transcription implemented; live audio pending | Browser MediaRecorder captures a short opt-in recording; authenticated server transcribes it with Whisper; editable draft and typed fallback |
 | Bonus: group ordering | Implemented | Authenticated invite code, guest and joined-user preferences, shared budget, individual selections, combined cart, owner preview and explicit placement; direct and HTTP tests plus browser simulated placement |
 | Bonus: context suggestions | Implemented | Current city conditions from Open-Meteo, cached and validated; eligible dishes scored by India meal time and weather, diet and budget; time-only fallback; tests and browser observation |
 
@@ -97,7 +97,7 @@ The React workspace has dedicated Restaurants, Menu, Cart, Group order, Orders a
 
 ## Bonus feature walkthrough
 
-1. **Voice:** Open AI Genie and select “हिंदी + English” (hi-IN) or “English (India)” (en-IN). Use the microphone in a browser with Web Speech recognition, allow microphone access if you choose, and review or edit the recognized text in the chat input. Press Send yourself. Speech callbacks never submit chat or confirm an order. If speech is unavailable or denied, type in the same input. Browser recognition may send audio to the browser vendor's speech service; availability and bilingual transcription quality depend on that browser. See [MDN SpeechRecognition](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition).
+1. **Voice:** In a secure browser context (HTTPS or localhost), click the Genie microphone, grant microphone access if you choose, speak a short Hindi-English request, then click Stop to send the audio to Groq Whisper for transcription. The transcript only populates the editable chat input; press Send yourself. Recordings are limited to 15 seconds and 2 MB; reaching the time limit cancels without upload. The service does not save the recording to disk or transmit it on chat/order endpoints. Provider handling is governed by Groq. If speech is unavailable, denied or rate limited, type instead. The authenticated endpoint uses the existing Groq server-side key and limits each IP to 10 requests/hour. See [Groq speech-to-text](https://console.groq.com/docs/speech-to-text).
 2. **Group:** Open **Group order**, create a group with a name and shared budget, then copy the invite code or link. Another authenticated user in the same city can join with the code. The organizer can add guests with a diet, allergies, cuisine and spice limit. Select a person, search eligible dishes, and add their food. The combined cart shows each selection and the remaining shared budget. Only the organizer can preview and place the simulated order. A preview expires after five minutes or any group/member profile change; totals above ₹2,000 need a separate checkbox confirmation. Start or join another group from the group header after placing one.
 3. **Context:** On a fresh Genie chat, read the suggestion chip and eligible food picks. The server uses India time, saved city, diet, allergens and budget, plus current temperature and WMO weather code from [Open-Meteo](https://open-meteo.com/en/docs). Successful observations are cached for 10 minutes; failed lookups for one minute. If data is unavailable or stale, the chip and picks use time and profile only and make no weather claim. The pick buttons add through the normal guarded cart API.
 
@@ -115,7 +115,7 @@ On Windows PowerShell, use npm.cmd if script execution policy blocks npm.ps1. Th
 
 ## Tests and evaluation
 
-- npm test runs commerce, agent, real MCP SDK client and HTTP integration tests. Last local result on 2026-12-25: 24 passed, 0 failed. The tests include group-order safety and HTTP flow, voice draft and fallback, weather success and failure, multi-turn changes, confirmation guardrails and rate limiting.
+- npm test runs commerce, agent, real MCP SDK client and HTTP integration tests. Last local result on 2026-12-25: 27 passed, 0 failed. The tests include group-order safety and HTTP flow, voice draft and fallback, weather success and failure, multi-turn changes, confirmation guardrails and rate limiting.
 - npm run typecheck checks TypeScript.
 - npm run build builds the React frontend.
 - npm audit --omit=dev checks production dependencies. After the Zod 4 update, npm reported 0 vulnerabilities locally.
@@ -164,10 +164,10 @@ Example container setup, replacing the host paths with your private paths:
     docker build -t twiggy-genie .
     docker run -p 3001:3001 -v /absolute/private/twiggy_genie_v1:/app/data/twiggy_genie_v1:ro -v /absolute/persistent/var:/app/var -e LLM_API_KEY -e LLM_MODEL -e LLM_BASE_URL twiggy-genie
 
-No live deployment URL has been verified. The GitHub repository was checked through an unauthenticated GitHub API request and is public; it contains source only. On 2026-12-24 the previous source image was rebuilt and exercised on a loopback port with the private catalog mounted read-only and no API key: `/health` reported 120 restaurants and 3,000 dishes. Earlier container checks also verified the eight authenticated MCP tools, a real Groq response, confirmation safeguards and SQLite persistence. The 2026-12-25 bonus source passed 24 tests, TypeScript and production Vite build, but **its Docker image was not built**: Docker Desktop's WSL2 backend failed with `HCS_E_HYPERV_NOT_INSTALLED` because virtualization is disabled on this machine. Rebuild when the host's virtualization support is available. Account and chat endpoints have per-IP in-memory hourly limits; set TRUST_PROXY_HOPS only behind a known reverse proxy so client IP detection is correct. Before public deployment, provide HTTPS, host-managed secrets, persistent storage and an operational backup plan. The demo bearer token currently lives in browser localStorage, a pilot tradeoff. The single-process rate limiter is not shared across replicas.
+No live deployment URL has been verified. The GitHub repository was checked through an unauthenticated GitHub API request and is public; it contains source only. On 2026-12-24 the previous source image was rebuilt and exercised on a loopback port with the private catalog mounted read-only and no API key: `/health` reported 120 restaurants and 3,000 dishes. Earlier container checks also verified the eight authenticated MCP tools, a real Groq response, confirmation safeguards and SQLite persistence. The 2026-12-25 bonus source passed 24 tests, and the later Whisper revision passed 27 tests, TypeScript and production Vite build, but **its Docker image was not built**: Docker Desktop's WSL2 backend failed with `HCS_E_HYPERV_NOT_INSTALLED` because virtualization is disabled on this machine. Rebuild when the host's virtualization support is available. Account and chat endpoints have per-IP in-memory hourly limits; set TRUST_PROXY_HOPS only behind a known reverse proxy so client IP detection is correct. Before public deployment, provide HTTPS, host-managed secrets, persistent storage and an operational backup plan. The demo bearer token currently lives in browser localStorage, a pilot tradeoff. The single-process rate limiter is not shared across replicas.
 
 ## Known limits
 
-The complete 25-intent rerun has two failures caused by exact dishes missing from the requested cities; alternatives need the user's consent. The scenario checks do not validate every model-written recommendation sentence, which can still be inaccurate. Address text is stored, but travel ETA uses explicit lat/lng when supplied and otherwise the city centroid. In-memory agent conversation state is lost on server restart. The frontend uses stylized food illustrations instead of dataset photos. Speech recognition availability and Hinglish accuracy vary by browser; live microphone transcription was not tested in this session. Group orders use direct authenticated REST endpoints and do not add to the eight mandatory MCP tools or merge with the personal Genie cart. Weather is limited to the six supported city centroids and falls back to time-only suggestions on missing or stale observations.
+The complete 25-intent rerun has two failures caused by exact dishes missing from the requested cities; alternatives need the user's consent. The scenario checks do not validate every model-written recommendation sentence, which can still be inaccurate. Address text is stored, but travel ETA uses explicit lat/lng when supplied and otherwise the city centroid. In-memory agent conversation state is lost on server restart. The frontend uses stylized food illustrations instead of dataset photos. Microphone capture requires browser permission and a secure context. Groq Whisper model availability was verified, and authenticated transcription/draft behavior passed mocked tests; real microphone transcription has not yet been verified. Group orders use direct authenticated REST endpoints and do not add to the eight mandatory MCP tools or merge with the personal Genie cart. Weather is limited to the six supported city centroids and falls back to time-only suggestions on missing or stale observations.
 
 See ARCHITECTURE.md for data flow and safety decisions, and AI_USAGE.md for the assistance log.

@@ -27,12 +27,7 @@ import {
   ClipboardList,
   X,
 } from "lucide-react";
-import {
-  createVoiceDraft,
-  speechConstructor,
-  type SpeechConstructor,
-  type SpeechRecognitionLike,
-} from "./voice.js";
+import { makeRecording, transcribeRecording, type VoiceRecording } from "./voice.js";
 import { GroupPage } from "./GroupPage.js";
 
 type Profile = {
@@ -509,10 +504,9 @@ function App() {
   const [chat, setChat] = useState<ChatLine[]>([]);
   const [suggestions, setSuggestions] = useState<Suggestions | null>(null);
   const [message, setMessage] = useState("");
-  const [voiceLanguage, setVoiceLanguage] = useState<"hi-IN" | "en-IN">(
-    "hi-IN",
-  );
   const [listening, setListening] = useState(false);
+  const [voiceStarting, setVoiceStarting] = useState(false);
+  const [transcribing, setTranscribing] = useState(false);
   const [voiceError, setVoiceError] = useState("");
   const [traces, setTraces] = useState<Trace[]>([]);
   const [chatConfirmation, setChatConfirmation] = useState(false);
@@ -522,35 +516,59 @@ function App() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const chatScroll = useRef<HTMLDivElement>(null);
-  const voiceRef = useRef<SpeechRecognitionLike | null>(null);
-  const voiceCtor = speechConstructor(
-    window as unknown as {
-      SpeechRecognition?: SpeechConstructor;
-      webkitSpeechRecognition?: SpeechConstructor;
-    },
-  );
-  useEffect(() => () => voiceRef.current?.stop(), []);
-  const toggleVoice = () => {
+  const voiceRef = useRef<VoiceRecording | null>(null);
+  const voiceEpoch = useRef(0);
+  const voiceAbort = useRef<AbortController | null>(null);
+  const voiceSupported = !!navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== "undefined";
+  const cancelVoice = () => {
+    voiceEpoch.current++;
+    voiceRef.current?.cancel();
+    voiceRef.current = null;
+    voiceAbort.current?.abort();
+    voiceAbort.current = null;
+  };
+  useEffect(() => () => cancelVoice(), []);
+  const toggleVoice = async () => {
     if (listening) {
       voiceRef.current?.stop();
       return;
     }
-    if (!voiceCtor) return;
+    if (!voiceSupported || voiceStarting || transcribing || busy) return;
+    const epoch = ++voiceEpoch.current;
+    setVoiceStarting(true);
     setVoiceError("");
-    const recognition = createVoiceDraft(
-      voiceCtor,
-      voiceLanguage,
-      (draft) => setMessage(draft),
-      () => setListening(false),
-      (reason) => setVoiceError(reason),
-    );
-    voiceRef.current = recognition;
+    let stream: MediaStream | null = null;
     try {
-      recognition.start();
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (epoch !== voiceEpoch.current) { stream.getTracks().forEach((track) => track.stop()); return; }
+      const failed = (message: string) => {
+        if (epoch !== voiceEpoch.current) return;
+        voiceRef.current = null;
+        setListening(false);
+        setVoiceError(message);
+      };
+      voiceRef.current = makeRecording(stream, async (audio) => {
+        if (epoch !== voiceEpoch.current) return;
+        voiceRef.current = null;
+        setListening(false);
+        setTranscribing(true);
+        const abort = new AbortController();
+        voiceAbort.current = abort;
+        try {
+          const draft = await transcribeRecording(audio, token, abort.signal);
+          if (epoch === voiceEpoch.current) setMessage(draft);
+        } catch (e) {
+          if (epoch === voiceEpoch.current) setVoiceError(e instanceof Error ? e.message : "Transcription unavailable. Try again or type.");
+        } finally {
+          if (epoch === voiceEpoch.current) { voiceAbort.current = null; setTranscribing(false); }
+        }
+      }, failed);
       setListening(true);
     } catch {
-      setVoiceError("Microphone could not start. Type your message instead.");
-      setListening(false);
+      stream?.getTracks().forEach((track) => track.stop());
+      if (epoch === voiceEpoch.current) setVoiceError("Microphone could not start. Check permission or type.");
+    } finally {
+      if (epoch === voiceEpoch.current) setVoiceStarting(false);
     }
   };
   const navigate = (next: Page) => {
@@ -596,8 +614,12 @@ function App() {
     return `Suggest ${article} ${diet} ${meal} under ${money(user?.profile.budget ?? 500)}`;
   }, [user?.profile.diet, user?.profile.budget]);
   const clearSession = () => {
-    voiceRef.current?.stop();
+    cancelVoice();
     setListening(false);
+    setVoiceStarting(false);
+    setTranscribing(false);
+    setVoiceError("");
+    setMessage("");
     localStorage.removeItem("twiggy-token");
     setToken("");
     setUser(null);
@@ -1822,16 +1844,12 @@ function App() {
             />
             <button
               className={`mic-button ${listening ? "listening" : ""}`}
-              disabled={!voiceCtor || busy}
+              disabled={!voiceSupported || busy || voiceStarting || transcribing}
               onClick={toggleVoice}
               type="button"
-              aria-label={listening ? "Stop listening" : "Start voice draft"}
+              aria-label={listening ? "Stop and transcribe with Groq" : "Start voice recording"}
               aria-pressed={listening}
-              title={
-                voiceCtor
-                  ? "Speak a draft to review"
-                  : "Speech recognition unavailable in this browser"
-              }
+              title={voiceSupported ? "Record speech, then stop to transcribe with Groq" : "Microphone unavailable in this browser"}
             >
               {listening ? <MicOff size={18} /> : <Mic size={18} />}
             </button>
@@ -1843,25 +1861,11 @@ function App() {
               <Send size={19} />
             </button>
           </form>
-          <div className="voice-meta">
-            {voiceCtor ? (
-              <>
-                <select
-                  aria-label="Speech language"
-                  value={voiceLanguage}
-                  disabled={listening}
-                  onChange={(event) =>
-                    setVoiceLanguage(event.target.value as "hi-IN" | "en-IN")
-                  }
-                >
-                  <option value="hi-IN">हिंदी + English</option>
-                  <option value="en-IN">English (India)</option>
-                </select>
-                <span>
-                  {voiceError ||
-                    (listening ? "Listening…" : "Review speech before sending")}
-                </span>
-              </>
+          <div className="voice-meta" aria-live="polite">
+            {voiceSupported ? (
+              <span>
+                {voiceError || (voiceStarting ? "Waiting for microphone permission..." : listening ? "Recording. Tap stop to send audio to Groq (15s max)." : transcribing ? "Transcribing with Groq Whisper..." : "Record Hindi + English. Stop to transcribe with Groq; review text before sending.")}
+              </span>
             ) : (
               <span>Microphone unavailable here. You can still type.</span>
             )}
