@@ -8,8 +8,11 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { Commerce, Problem } from "./commerce.js";
 import { makeMcp } from "./mcp.js";
 import { createAgentSession, AgentSession } from "./agent.js";
-export function createApp(c: Commerce) {
+import { contextSuggestions, WeatherService } from "./weather.js";
+import { GroupOrders } from "./group.js";
+export function createApp(c: Commerce, weather = new WeatherService()) {
   const app = express();
+  const groups = new GroupOrders(c);
   app.disable("x-powered-by");
   app.set("trust proxy", Number(process.env.TRUST_PROXY_HOPS ?? 0));
   app.use(express.json({ limit: "64kb" }));
@@ -69,6 +72,80 @@ export function createApp(c: Commerce) {
         )
         .sort((a, b) => b.rating - a.rating || a.name.localeCompare(b.name))
         .map((restaurant) => c.publicRestaurant(restaurant)),
+    );
+  });
+  app.get("/api/suggestions", async (req, res) => {
+    const user = auth(req);
+    res.json(
+      contextSuggestions(c, user, await weather.current(user.profile.city)),
+    );
+  });
+  app.get("/api/groups/latest", (req, res) =>
+    res.json(groups.latest(auth(req))),
+  );
+  app.post("/api/groups", (req, res) => {
+    const v = z
+      .object({ budget: z.number(), name: z.string() })
+      .parse(req.body);
+    res.status(201).json(groups.create(auth(req), v.budget, v.name));
+  });
+  app.post("/api/groups/join", (req, res) => {
+    const v = z.object({ code: z.string(), name: z.string() }).parse(req.body);
+    res.json(groups.join(auth(req), v.code, v.name));
+  });
+  app.get("/api/groups/:id", (req, res) =>
+    res.json(groups.get(auth(req), req.params.id)),
+  );
+  app.post("/api/groups/:id/members", (req, res) =>
+    res.status(201).json(groups.addGuest(auth(req), req.params.id, req.body)),
+  );
+  app.put("/api/groups/:id/budget", (req, res) => {
+    const v = z.object({ budget: z.number() }).parse(req.body);
+    res.json(groups.updateBudget(auth(req), req.params.id, v.budget));
+  });
+  app.get("/api/groups/:id/suggestions", (req, res) => {
+    const v = z
+      .object({ member_id: z.string(), query: z.string().default("") })
+      .parse(req.query);
+    res.json(
+      groups.suggestions(auth(req), req.params.id, v.member_id, v.query),
+    );
+  });
+  app.put("/api/groups/:id/items", (req, res) => {
+    const v = z
+      .object({
+        member_id: z.string(),
+        dish_id: z.string(),
+        quantity: z.number().int(),
+      })
+      .parse(req.body);
+    res.json(
+      groups.setItem(
+        auth(req),
+        req.params.id,
+        v.member_id,
+        v.dish_id,
+        v.quantity,
+      ),
+    );
+  });
+  app.post("/api/groups/:id/preview", (req, res) =>
+    res.json(groups.preview(auth(req), req.params.id)),
+  );
+  app.post("/api/groups/:id/place", (req, res) => {
+    const v = z
+      .object({
+        confirmation_id: z.string(),
+        confirm_high_total: z.boolean().default(false),
+      })
+      .parse(req.body);
+    res.json(
+      groups.place(
+        auth(req),
+        req.params.id,
+        v.confirmation_id,
+        v.confirm_high_total,
+      ),
     );
   });
   app.get("/api/restaurants", (req, res) =>

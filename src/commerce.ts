@@ -54,7 +54,7 @@ export class Problem extends Error {
     super(message);
   }
 }
-const CITY: Record<string, [number, number]> = {
+export const CITY_COORDINATES: Record<string, [number, number]> = {
   Bengaluru: [12.9716, 77.5946],
   Mumbai: [19.076, 72.8777],
   Delhi: [28.6139, 77.209],
@@ -133,9 +133,11 @@ export class Commerce {
       throw e;
     }
   }
-  private normalizedProfile(value: unknown): ProfileType {
+  normalizedProfile(value: unknown): ProfileType {
     const p = Profile.parse(value);
-    const city = Object.keys(CITY).find((x) => norm(x) === norm(p.city));
+    const city = Object.keys(CITY_COORDINATES).find(
+      (x) => norm(x) === norm(p.city),
+    );
     if (!city) throw new Problem(400, "Unsupported city");
     p.city = city;
     p.allergens = [...new Set(p.allergens.map(allergen))];
@@ -202,7 +204,7 @@ export class Commerce {
   district(u: User): [number, number] {
     return u.profile.lat !== undefined && u.profile.lng !== undefined
       ? [u.profile.lat, u.profile.lng]
-      : CITY[u.profile.city];
+      : CITY_COORDINATES[u.profile.city];
   }
   eta(u: User, r: Restaurant, d: Dish) {
     const [lat, lng] = this.district(u);

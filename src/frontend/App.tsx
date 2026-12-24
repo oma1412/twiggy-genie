@@ -6,9 +6,13 @@ import {
   Check,
   ChevronRight,
   Clock3,
+  CloudSun,
   Flame,
+  UsersRound,
   Heart,
   MapPin,
+  Mic,
+  MicOff,
   Minus,
   Plus,
   Search,
@@ -23,6 +27,13 @@ import {
   ClipboardList,
   X,
 } from "lucide-react";
+import {
+  createVoiceDraft,
+  speechConstructor,
+  type SpeechConstructor,
+  type SpeechRecognitionLike,
+} from "./voice.js";
+import { GroupPage } from "./GroupPage.js";
 
 type Profile = {
   diet: "veg" | "jain" | "eggetarian" | "nonveg";
@@ -90,8 +101,30 @@ type Preview = Cart & {
   requires_additional_confirmation: boolean;
 };
 type ChatLine = { role: "user" | "assistant"; text: string };
-type Page = "restaurants" | "menu" | "cart" | "orders" | "profile";
-const PAGES: Page[] = ["restaurants", "menu", "cart", "orders", "profile"];
+type Suggestions = {
+  meal: "breakfast" | "lunch" | "dinner";
+  weather:
+    | {
+        available: true;
+        city: string;
+        temperature_c: number;
+        condition: "rainy" | "hot" | "cool" | "mild";
+        observed_at: string;
+        source: "Open-Meteo";
+      }
+    | { available: false; city: string; source: "Open-Meteo" };
+  dishes: Dish[];
+  prompt: string;
+};
+type Page = "restaurants" | "menu" | "cart" | "group" | "orders" | "profile";
+const PAGES: Page[] = [
+  "restaurants",
+  "menu",
+  "cart",
+  "group",
+  "orders",
+  "profile",
+];
 const pageFromHash = (): Page => {
   const hash = window.location.hash.slice(1);
   return PAGES.includes(hash as Page) ? (hash as Page) : "restaurants";
@@ -474,7 +507,13 @@ function App() {
   const [rating, setRating] = useState(0);
   const [eta, setEta] = useState(0);
   const [chat, setChat] = useState<ChatLine[]>([]);
+  const [suggestions, setSuggestions] = useState<Suggestions | null>(null);
   const [message, setMessage] = useState("");
+  const [voiceLanguage, setVoiceLanguage] = useState<"hi-IN" | "en-IN">(
+    "hi-IN",
+  );
+  const [listening, setListening] = useState(false);
+  const [voiceError, setVoiceError] = useState("");
   const [traces, setTraces] = useState<Trace[]>([]);
   const [chatConfirmation, setChatConfirmation] = useState(false);
   const [checkout, setCheckout] = useState<Preview | null>(null);
@@ -483,6 +522,37 @@ function App() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const chatScroll = useRef<HTMLDivElement>(null);
+  const voiceRef = useRef<SpeechRecognitionLike | null>(null);
+  const voiceCtor = speechConstructor(
+    window as unknown as {
+      SpeechRecognition?: SpeechConstructor;
+      webkitSpeechRecognition?: SpeechConstructor;
+    },
+  );
+  useEffect(() => () => voiceRef.current?.stop(), []);
+  const toggleVoice = () => {
+    if (listening) {
+      voiceRef.current?.stop();
+      return;
+    }
+    if (!voiceCtor) return;
+    setVoiceError("");
+    const recognition = createVoiceDraft(
+      voiceCtor,
+      voiceLanguage,
+      (draft) => setMessage(draft),
+      () => setListening(false),
+      (reason) => setVoiceError(reason),
+    );
+    voiceRef.current = recognition;
+    try {
+      recognition.start();
+      setListening(true);
+    } catch {
+      setVoiceError("Microphone could not start. Type your message instead.");
+      setListening(false);
+    }
+  };
   const navigate = (next: Page) => {
     if (window.location.hash !== `#${next}`)
       window.history.pushState(null, "", `#${next}`);
@@ -526,6 +596,8 @@ function App() {
     return `Suggest ${article} ${diet} ${meal} under ${money(user?.profile.budget ?? 500)}`;
   }, [user?.profile.diet, user?.profile.budget]);
   const clearSession = () => {
+    voiceRef.current?.stop();
+    setListening(false);
     localStorage.removeItem("twiggy-token");
     setToken("");
     setUser(null);
@@ -540,6 +612,7 @@ function App() {
     setChatConfirmation(false);
     setHighAcknowledged(false);
     setChat([]);
+    setSuggestions(null);
     setDirectory([]);
     setMenu(null);
     setCheckout(null);
@@ -549,7 +622,11 @@ function App() {
     localStorage.setItem("twiggy-token", value);
     setError("");
     setToken(value);
-    navigate("restaurants");
+    navigate(
+      new URLSearchParams(window.location.search).has("group")
+        ? "group"
+        : "restaurants",
+    );
   };
   const fetchCatalog = async (
     cap = priceCap,
@@ -655,6 +732,27 @@ function App() {
     }, 10000);
     return () => clearInterval(timer);
   }, [token, order?.order_id, order?.status]);
+  useEffect(() => {
+    if (!token || !user) return;
+    let active = true;
+    setSuggestions(null);
+    void api<Suggestions>("/api/suggestions", token)
+      .then((result) => {
+        if (active) setSuggestions(result);
+      })
+      .catch(() => {
+        if (active) setSuggestions(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [
+    token,
+    user?.profile.city,
+    user?.profile.diet,
+    user?.profile.budget,
+    user?.profile.allergens.join(","),
+  ]);
   const mutateCart = async (
     dishId: string,
     quantity: number,
@@ -821,6 +919,7 @@ function App() {
     { id: "restaurants" as Page, label: "Restaurants", icon: Store },
     { id: "menu" as Page, label: "Menu", icon: UtensilsCrossed },
     { id: "cart" as Page, label: "Cart", icon: ShoppingBag },
+    { id: "group" as Page, label: "Group order", icon: UsersRound },
     { id: "orders" as Page, label: "Orders", icon: ClipboardList },
     { id: "profile" as Page, label: "Profile", icon: UserRound },
   ];
@@ -1208,6 +1307,14 @@ function App() {
                 </div>
               )}
             </>
+          ) : page === "group" ? (
+            user ? (
+              <GroupPage token={token} userId={user.id} />
+            ) : (
+              <div className="loading-page" role="status">
+                Loading group…
+              </div>
+            )
           ) : page === "cart" ? (
             <>
               <div className="page-heading">
@@ -1598,17 +1705,55 @@ function App() {
                   I can help you find food, build a cart and check your choices.
                 </p>
                 <div className="prompt-list">
-                  {[mealPrompt, ...PROMPTS].map((prompt) => (
-                    <button
-                      key={prompt}
-                      onClick={() => void send(prompt)}
-                      disabled={busy}
-                    >
-                      {prompt}
-                      <ArrowUpRight size={14} />
-                    </button>
-                  ))}
+                  {[suggestions?.prompt ?? mealPrompt, ...PROMPTS].map(
+                    (prompt) => (
+                      <button
+                        key={prompt}
+                        onClick={() => void send(prompt)}
+                        disabled={busy}
+                      >
+                        {prompt}
+                        <ArrowUpRight size={14} />
+                      </button>
+                    ),
+                  )}
                 </div>
+                {suggestions && suggestions.dishes.length > 0 && (
+                  <div className="context-picks">
+                    <div className="context-picks-head">
+                      <CloudSun size={17} />
+                      <div>
+                        <strong>
+                          {suggestions.weather.available
+                            ? `${suggestions.weather.city}: ${Math.round(suggestions.weather.temperature_c)}°C, ${suggestions.weather.condition}`
+                            : `Ideas for ${suggestions.meal}`}
+                        </strong>
+                        <small>
+                          {suggestions.weather.available
+                            ? "Current conditions · Open-Meteo"
+                            : "Time and profile based"}
+                        </small>
+                      </div>
+                    </div>
+                    {suggestions.dishes.map((dish) => (
+                      <button
+                        key={dish.id}
+                        className="context-pick"
+                        onClick={() => void mutateCart(dish.id, 1, "add")}
+                        disabled={!!cartBusy}
+                      >
+                        <span>{visual(dish.name)}</span>
+                        <span>
+                          <strong>{dish.name}</strong>
+                          <small>
+                            {dish.restaurant_name} · {money(dish.price)}
+                          </small>
+                        </span>
+                        <Plus size={15} />
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
             {busy && (
@@ -1673,7 +1818,23 @@ function App() {
               value={message}
               onChange={(event) => setMessage(event.target.value)}
               placeholder="Ask the Genie anything about food…"
+              maxLength={4000}
             />
+            <button
+              className={`mic-button ${listening ? "listening" : ""}`}
+              disabled={!voiceCtor || busy}
+              onClick={toggleVoice}
+              type="button"
+              aria-label={listening ? "Stop listening" : "Start voice draft"}
+              aria-pressed={listening}
+              title={
+                voiceCtor
+                  ? "Speak a draft to review"
+                  : "Speech recognition unavailable in this browser"
+              }
+            >
+              {listening ? <MicOff size={18} /> : <Mic size={18} />}
+            </button>
             <button
               disabled={busy || !message.trim()}
               type="submit"
@@ -1682,6 +1843,29 @@ function App() {
               <Send size={19} />
             </button>
           </form>
+          <div className="voice-meta">
+            {voiceCtor ? (
+              <>
+                <select
+                  aria-label="Speech language"
+                  value={voiceLanguage}
+                  disabled={listening}
+                  onChange={(event) =>
+                    setVoiceLanguage(event.target.value as "hi-IN" | "en-IN")
+                  }
+                >
+                  <option value="hi-IN">हिंदी + English</option>
+                  <option value="en-IN">English (India)</option>
+                </select>
+                <span>
+                  {voiceError ||
+                    (listening ? "Listening…" : "Review speech before sending")}
+                </span>
+              </>
+            ) : (
+              <span>Microphone unavailable here. You can still type.</span>
+            )}
+          </div>
           <p className="genie-footnote">
             <Check size={13} /> Verified tools · Simulated orders only
           </p>
