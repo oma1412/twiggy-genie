@@ -3,9 +3,17 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { Commerce } from "../src/commerce.js";
-import { createApp } from "../src/server.js";
+import { createApp, voiceHourlyLimit } from "../src/server.js";
 import { transcribeAudio, MAX_AUDIO_BYTES } from "../src/transcribe.js";
 import { transcribeRecording, inputHasSignal, makeRecording } from "../src/frontend/voice.js";
+
+test("voice hourly limit accepts a bounded override and rejects invalid configuration", () => {
+  assert.equal(voiceHourlyLimit("30"), 30);
+  assert.equal(voiceHourlyLimit("60"), 60);
+  for (const invalid of ["0", "-1", "61", "abc", "", "2.5"]) {
+    assert.equal(voiceHourlyLimit(invalid), 10);
+  }
+});
 
 test("Groq transcription uses only the configured provider and returns editable text", async () => {
   const originalKey = process.env.LLM_API_KEY;

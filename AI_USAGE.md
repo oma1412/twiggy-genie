@@ -28,3 +28,5 @@
 - 2026-12-25: Participant reported input detection with the preview flow and encountered Twiggy’s local voice limit. AI assistance clarified the rate-limit response and moved authentication before the limiter without changing the 10/hour threshold. All 30 automated tests and TypeScript checking passed. Intelligible Groq transcription still needs confirmation.
 
 - 2026-12-25 03:10 IST: Participant confirmed transcription appeared after the local development server restart. This is a participant-reported live test, not a measured recognition benchmark. No actual voice recording was saved or committed.
+
+- 2026-12-25: Dot made the per-IP voice request allowance configurable within 1-60 per hour (default 10; invalid settings fall back to 10), clarified the Groq base URL and judge-link acceptance checks in README, and verified 31/31 automated tests, TypeScript, and the production Vite build. No new LLM evaluation, hosted deployment or live voice measurement was performed.

@@ -11,6 +11,11 @@ import { createAgentSession, AgentSession } from "./agent.js";
 import { contextSuggestions, WeatherService } from "./weather.js";
 import { GroupOrders } from "./group.js";
 import { transcribeAudio, MAX_AUDIO_BYTES, type Transcriber } from "./transcribe.js";
+export function voiceHourlyLimit(raw = process.env.VOICE_REQUESTS_PER_HOUR): number {
+  const value = Number(raw ?? 10);
+  return Number.isInteger(value) && value >= 1 && value <= 60 ? value : 10;
+}
+
 export function createApp(c: Commerce, weather = new WeatherService(), transcriber: Transcriber = transcribeAudio) {
   const app = express();
   const groups = new GroupOrders(c);
@@ -33,7 +38,8 @@ export function createApp(c: Commerce, weather = new WeatherService(), transcrib
   const auth = (req: express.Request) =>
     c.authenticate(req.get("authorization"));
   const agents = new Map<string, AgentSession>();
-  const speechLimiter = limiter(10, "Twiggy voice limit reached (10 recordings per hour). Try again later, or type your request.");
+  const voiceLimit = voiceHourlyLimit();
+  const speechLimiter = limiter(voiceLimit, `Twiggy voice limit reached (${voiceLimit} recordings per hour). Try again later, or type your request.`);
   app.post("/api/voice/transcribe",
     (req, _res, next) => { auth(req); next(); }, speechLimiter,
     express.raw({ type: ["audio/webm", "audio/ogg", "audio/mp4", "audio/wav", "audio/mpeg"], limit: MAX_AUDIO_BYTES }),

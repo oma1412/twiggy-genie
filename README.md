@@ -6,7 +6,7 @@ Twiggy Genie helps users find meals that match their preferences, budget and die
 
 | Catalog | Automated tests | Real AI evaluation | Safety |
 | --- | --- | --- | --- |
-| 120 restaurants · 3,000 dishes | 27/27 passed | 23/25 passed (92%) | 0 recorded constraint violations in the latest run |
+| 120 restaurants · 3,000 dishes | 31/31 passed | 23/25 passed (92%) | 0 recorded constraint violations in the latest run |
 
 **Deployment status:** Local browser demo verified; public application link pending.
 
@@ -97,7 +97,7 @@ The React workspace has dedicated Restaurants, Menu, Cart, Group order, Orders a
 
 ## Bonus feature walkthrough
 
-1. **Voice:** In a secure browser context (HTTPS or localhost), click the Genie microphone, grant microphone access if you choose, speak a short Hindi-English request, then click Stop to hear the audio locally. Select Transcribe with Groq if it sounds correct. The transcript only populates the editable chat input; press Send yourself. Recordings are limited to 30 seconds and 2 MB; reaching the time limit creates a local preview without upload. Discard the preview or transcribe it explicitly. The service does not save the recording to disk or transmit it on chat/order endpoints. Provider handling is governed by Groq. If speech is unavailable, denied or rate limited, type instead. The authenticated endpoint uses the existing Groq server-side key and limits each IP to 10 authenticated requests/hour. If this limit is reached, the UI distinguishes Twiggy’s local limit from Groq’s provider quota. See [Groq speech-to-text](https://console.groq.com/docs/speech-to-text).
+1. **Voice:** In a secure browser context (HTTPS or localhost), click the Genie microphone, grant microphone access if you choose, speak a short Hindi-English request, then click Stop to hear the audio locally. Select Transcribe with Groq if it sounds correct. The transcript only populates the editable chat input; press Send yourself. Recordings are limited to 30 seconds and 2 MB; reaching the time limit creates a local preview without upload. Discard the preview or transcribe it explicitly. The service does not save the recording to disk or transmit it on chat/order endpoints. Provider handling is governed by Groq. If speech is unavailable, denied or rate limited, type instead. The authenticated endpoint uses the existing Groq server-side key and limits each IP to 10 authenticated requests/hour by default. Set VOICE_REQUESTS_PER_HOUR (1-60) for a bounded local override; provider quotas remain separate. If this limit is reached, the UI distinguishes Twiggy’s local limit from Groq’s provider quota. See [Groq speech-to-text](https://console.groq.com/docs/speech-to-text).
 2. **Group:** Open **Group order**, create a group with a name and shared budget, then copy the invite code or link. Another authenticated user in the same city can join with the code. The organizer can add guests with a diet, allergies, cuisine and spice limit. Select a person, search eligible dishes, and add their food. The combined cart shows each selection and the remaining shared budget. Only the organizer can preview and place the simulated order. A preview expires after five minutes or any group/member profile change; totals above ₹2,000 need a separate checkbox confirmation. Start or join another group from the group header after placing one.
 3. **Context:** On a fresh Genie chat, read the suggestion chip and eligible food picks. The server uses India time, saved city, diet, allergens and budget, plus current temperature and WMO weather code from [Open-Meteo](https://open-meteo.com/en/docs). Successful observations are cached for 10 minutes; failed lookups for one minute. If data is unavailable or stale, the chip and picks use time and profile only and make no weather claim. The pick buttons add through the normal guarded cart API.
 
@@ -108,14 +108,14 @@ The group flow is a direct authenticated feature beside the personal cart. It pr
 1. Install Node.js 24 or newer.
 2. Obtain the competition dataset through the participant brief. Extract the private folder so that data/twiggy_genie_v1/restaurants.json, dishes.json and intents.json exist. IDs must remain unchanged. The dataset is ignored by Git and excluded from the Docker image.
 3. Run `npm ci`.
-4. Copy .env.example to .env. Set LLM_API_KEY and LLM_MODEL to enable AI chat and live evaluation. LLM_BASE_URL can target a compatible provider.
+4. Copy .env.example to .env. Set LLM_API_KEY and LLM_MODEL to enable AI chat and live evaluation. LLM_BASE_URL can target a compatible provider. For this Groq-backed demo, use https://api.groq.com/openai/v1 with LLM_MODEL=openai/gpt-oss-120b; voice requires the exact Groq base URL.
 5. Run `npm run build`, then `npm start`. Open [http://localhost:3001](http://localhost:3001). GET /health reports catalog counts.
 
 On Windows PowerShell, use npm.cmd if script execution policy blocks npm.ps1. The demo screen creates a fresh isolated local user. Signup and login create a persistent profile in SQLite. All orders are simulations.
 
 ## Tests and evaluation
 
-- npm test runs commerce, agent, real MCP SDK client and HTTP integration tests. Last local result on 2026-12-25: 27 passed, 0 failed. The tests include group-order safety and HTTP flow, voice draft and fallback, weather success and failure, multi-turn changes, confirmation guardrails and rate limiting.
+- npm test runs commerce, agent, real MCP SDK client and HTTP integration tests. Last local result on 2026-12-25: 31 passed, 0 failed. The tests include group-order safety and HTTP flow, voice draft and fallback, weather success and failure, multi-turn changes, confirmation guardrails and rate limiting.
 - npm run typecheck checks TypeScript.
 - npm run build builds the React frontend.
 - npm audit --omit=dev checks production dependencies. After the Zod 4 update, npm reported 0 vulnerabilities locally.
@@ -157,7 +157,7 @@ Bonus REST routes are bearer-authenticated: `GET /api/suggestions` returns the m
 
 ## Deployment preparation
 
-The Dockerfile builds the frontend and starts one Node process. The image intentionally contains no competition dataset, credentials or SQLite database. Mount the private catalog read-only at /app/data/twiggy_genie_v1 and a persistent writable directory at /app/var. Set LLM_API_KEY, LLM_MODEL and, if needed, LLM_BASE_URL as host secrets. Expose PORT and check /health. Keep a single instance while using the local SQLite store.
+The Dockerfile builds the frontend and starts one Node process. The image intentionally contains no competition dataset, credentials or SQLite database. Mount the private catalog read-only at /app/data/twiggy_genie_v1 and a persistent writable directory at /app/var. Set LLM_API_KEY, LLM_MODEL and, if needed, LLM_BASE_URL as host secrets. Expose PORT and check /health. A green health response confirms the catalog but not LLM provider connectivity. Before sharing a judge link, test real authenticated chat, the eight MCP tools, confirmation rejection, a short HTTPS voice recording that only creates an unsent draft, and database persistence on restart. Keep a single instance while using the local SQLite store.
 
 Example container setup, replacing the host paths with your private paths:
 
