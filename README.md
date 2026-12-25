@@ -1,173 +1,137 @@
 # Twiggy Genie
 
-**AI-powered food ordering assistant | India AI Open, Round 2 (Build)**
+**A conversational food-ordering simulator for India AI Open, Round 2.**
 
-Twiggy Genie helps users find meals that match their preferences, budget and dietary restrictions through natural-language conversation. It combines a responsive food-ordering interface with an authenticated commerce API, an LLM agent and eight Model Context Protocol (MCP) tools. All orders are simulated; no real restaurants or payment services are contacted.
+Finding food that fits a city, diet, allergy and budget is harder than a keyword search. Twiggy Genie combines a searchable restaurant catalog with an AI assistant that can build and explain a cart. Orders are simulated: no restaurant, courier or payment provider is contacted.
 
-| Catalog | Automated tests | Real AI evaluation | Safety |
-| --- | --- | --- | --- |
-| 120 restaurants · 3,000 dishes | 31/31 passed | 23/25 passed (92%) | 0 recorded constraint violations in the latest run |
+The project uses the supplied private catalog of **120 restaurants and 3,000 dishes**. The catalog and evaluation intents are deliberately absent from this repository. To run the application, obtain them through the competition's authorized participant channel.
 
-**Deployment status:** Local browser demo verified; public application link pending.
+## Product tour
 
-## What you can do
+- **Discover:** Search open restaurants and eligible dishes in the selected city. Filter by price, rating and delivery time. Restaurants, Menu, Cart, Group order, Orders and Profile are dedicated views in one browser window.
+- **Ask Genie:** Use natural language to find food, refine a choice over multiple turns, change a cart and request an order preview. A persistent right-side panel keeps the composer visible on desktop; it follows the content on narrow screens.
+- **Stay in control:** Set diet, allergens, city and budget. The server checks restrictions and availability on every cart mutation and again at checkout. A current preview and a separate explicit confirmation are required for placement.
+- **Speak or type:** Record a short Hindi-English request, listen locally, explicitly transcribe with Groq Whisper, edit the draft, and press Send. A transcript never sends or confirms an order by itself.
+- **Order together:** Make a group with individual preferences, dietary restrictions and allergies under one shared budget. Review each person's selection and the combined cart before the organizer confirms.
+- **Use context:** Eligible suggestions use India meal time, saved preferences and budget, plus validated current city weather from Open-Meteo when available. A weather failure falls back to time and profile data without inventing conditions.
 
-- Create an account or start an isolated demo session, then configure city, diet, allergens and budget.
-- Explore restaurants and dishes, or ask the AI to find a suitable meal in natural language.
-- Add items to the cart, change quantities, and review the price and estimated arrival time.
-- Preview an order, explicitly confirm it, and track or cancel the simulated order.
-- Record a short Hindi/English chat draft, select a microphone and check the input signal, transcribe with Groq Whisper, edit it, then choose whether to send it.
-- Start or join a group order with per-person selections and restrictions under one shared budget.
-- See eligible meal ideas based on India time and current city weather when Open-Meteo responds, or time-based ideas when it does not.
+## How to use the website
 
-### Example interaction
+1. Open the verified demo URL when one is published, or start the local server below. Create an account or select an isolated demo session.
+2. In **Profile**, choose a supported city, diet, allergens and budget. Keep those settings current before ordering.
+3. Use the top search or **Restaurants** and **Menu** to explore eligible food. Select **Add** for an available item.
+4. Open **Cart**, adjust quantities and select **Preview order**. Read the total and ETA. Select the separate confirmation action only if you want to place the simulated order. Totals above ₹2,000 require an additional acknowledgment.
+5. In **AI Genie**, ask for a meal such as “Find vegetarian dinner in Bengaluru under ₹500 without peanuts.” Follow up naturally. If an exact dish is unavailable, ask for alternatives instead of assuming the assistant chose one.
+6. For voice, select the microphone in a secure browser context, record and stop, listen to the preview, select **Transcribe with Groq**, edit the text, then press **Send**.
+7. For a shared order, open **Group order**, create a group and invite another authenticated user in the same city or add a guest. Set each person's restrictions, select their dishes, review the combined cart, preview and explicitly confirm as organizer.
+8. Open **Orders** to track or cancel a simulated order before it reaches its final state.
 
-> Find vegetarian food under ₹250 with no peanuts.
+## Architecture
 
-The agent searches the supplied catalog through MCP, checks the user's restrictions, and presents matching options. An order is placed only after an explicit confirmation of a current preview.
+```mermaid
+flowchart LR
+  UI[React + TypeScript website] --> API[Express REST API]
+  UI -->|opt-in audio| WH[Groq Whisper]
+  API --> AG[Conversation agent]
+  AG -->|chat completions| LLM[Groq GPT-OSS 120B]
+  AG -->|MCP client| MCP[Eight typed MCP tools]
+  API --> COM[Commerce + safety rules]
+  API --> GRP[Group ordering]
+  API --> WX[Weather suggestions]
+  MCP --> COM
+  GRP --> COM
+  WX -->|current conditions| OM[Open-Meteo]
+  COM --> CAT[Private JSON catalog]
+  COM --> DB[(SQLite)]
+  GRP --> DB
+```
 
-## Technology stack
+The model interprets requests and calls tools; the server owns pricing, eligibility, preview binding and confirmation. The model never receives `place_order` in its advertised chat tool list. Server code handles a later explicit yes, and a second affirmative turn above ₹2,000. Direct REST and MCP clients must submit a current single-use confirmation ID; placement rechecks the cart in a SQLite transaction. Restaurant descriptions are omitted from tool output because the supplied catalog can contain prompt injection text.
 
-| Layer | Technology |
+| Layer | Implementation |
 | --- | --- |
-| Frontend | React, TypeScript, Tailwind CSS, Vite |
-| Backend | Node.js, Express, Zod |
-| Database | SQLite (Node.js built-in), supplied JSON catalog |
-| AI | GPT-OSS 120B via Groq's OpenAI-compatible API |
-| Tool integration | Model Context Protocol SDK, Streamable HTTP |
-| Testing | Node.js test runner, TypeScript checks, real LLM evaluation |
-| Deployment preparation | Docker, environment variables, persistent storage |
+| Website | React 19, TypeScript, Vite, Tailwind CSS, Lucide icons, DM Sans |
+| API | Node.js 24, Express 5, Zod |
+| State | SQLite via Node's built-in module; private JSON restaurant and dish catalog |
+| AI | Groq OpenAI-compatible API, `openai/gpt-oss-120b`; Groq Whisper Large V3 Turbo for optional voice |
+| Tools | Model Context Protocol SDK, stateless authenticated Streamable HTTP |
+| Context | Open-Meteo current weather with validated, cached observations |
+| Packaging | Dockerfile, environment variables, private persistent storage |
 
-## How it works
+### Repository map
 
-```text
-React dashboard / chat
-        |
-        v
-Express REST API (authenticated)
-        |
-        +--> AI agent <--> Groq LLM
-        |       |
-        |       v
-        |    MCP tools
-        |       |
-        v       v
-Commerce logic and safety checks
-        |
-        +--> JSON restaurant / dish catalog
-        +--> SQLite accounts, carts and orders
+| Path | Responsibility |
+| --- | --- |
+| `src/frontend/` | Responsive pages, Genie, group ordering and voice draft UI |
+| `src/server.ts` | REST API, MCP HTTP endpoint, static assets and limits |
+| `src/commerce.ts` | Accounts, catalog queries, cart, order lifecycle and SQLite rules |
+| `src/group.ts` | Group members, shared cart, budget and confirmation |
+| `src/weather.ts` | Current-weather lookup and eligible suggestion ranking |
+| `src/mcp.ts` | Exactly eight required typed MCP tools |
+| `src/agent.ts` | Multi-turn model session, tool use and chat confirmation state |
+| `src/transcribe.ts` | Bounded server-side Groq Whisper request |
+| `src/eval.ts` | Real-model intent evaluation with resumable checkpoints |
+| `test/` | Commerce, agent, MCP SDK and HTTP integration tests |
+| `docs/WALKTHROUGH.md` | Twenty-minute demonstration and question guide |
+
+See [ARCHITECTURE.md](ARCHITECTURE.md) for data flows and design decisions, [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for the private-volume hosting checklist, and [AI_USAGE.md](AI_USAGE.md) for development assistance disclosure.
+
+## Run locally
+
+Prerequisites: Node.js **24+** and authorized copies of `restaurants.json` and `dishes.json` in `data/twiggy_genie_v1/`. Add `intents.json` there only when running the supplied-intent evaluation. Keep the original IDs. All three files are ignored by Git and excluded from Docker builds.
+
+```bash
+npm ci
+cp .env.example .env
+# Set LLM_API_KEY privately in .env, then set:
+# LLM_BASE_URL=https://api.groq.com/openai/v1
+# LLM_MODEL=openai/gpt-oss-120b
+npm run build
+npm start
 ```
 
-The LLM interprets messages and requests tools. The backend is responsible for validation, cart totals, dietary constraints and confirmation. It does not rely solely on an AI instruction to enforce safety.
+Open `http://localhost:3001`. `GET /health` reports catalog counts after startup. On Windows PowerShell, use `npm.cmd` if the script execution policy blocks `npm.ps1`. The server reads `PORT`, `DATA_PATH` and `DATABASE_PATH`; see [.env.example](.env.example). Voice uses the exact Groq base URL and an authenticated per-IP cap of 10 requests/hour by default. A local `VOICE_REQUESTS_PER_HOUR` override accepts 1–60, while Groq's provider quota remains separate.
 
-## Project structure
+## API and MCP contract
 
-```text
-src/
-  frontend/       React dashboard and chat UI
-  server.ts       REST API and HTTP server
-  commerce.ts     Catalog, authentication, cart, orders and SQLite
-  group.ts        Shared group carts, member safety and confirmation
-  weather.ts      Open-Meteo client and eligible suggestion ranking
-  mcp.ts          Eight MCP tools and transport
-  agent.ts        LLM conversation and guarded tool calling
-  eval.ts         Real-model evaluation runner
-test/             Commerce, MCP, agent and HTTP integration tests
+All protected routes accept `Authorization: Bearer <token>`. Signup/login return a token; `POST /api/eval/token` creates a fresh isolated demo/evaluation profile. Tokens are stored as SHA-256 hashes in SQLite; account passwords use salted scrypt. Do not publish tokens or use a real account token in screenshots.
+
+| Area | Routes |
+| --- | --- |
+| Account | `POST /api/signup`, `POST /api/login`, `GET/PUT /api/profile` |
+| Discover and cart | `GET /api/restaurants`, `GET /api/restaurants/:id/menu`, `GET /api/cart`, `POST /api/cart` |
+| Order | `POST /api/orders/preview`, `POST /api/orders`, `GET /api/orders/latest`, `GET /api/orders/:id`, `POST /api/orders/:id/cancel` |
+| Genie | `POST /api/chat`, `POST /api/chat/reset`, `POST /api/voice/transcribe`, `GET /api/suggestions` |
+| Group | `POST /api/groups`, `POST /api/groups/join`, `GET /api/groups/latest`, `GET /api/groups/:id`, and member, budget, suggestion, item, preview and place routes under `/api/groups/:id/` |
+| MCP | Authenticated stateless `POST /mcp` |
+
+`POST /mcp` exposes exactly these eight typed tools: `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`. An official SDK client integration test lists and calls them. The REST group workflow does not alter that required tool set. Invalid IDs, unsafe cart changes, stale previews and missing explicit confirmation fail at the server.
+
+## Verification and measured results
+
+```bash
+npm test
+npm run typecheck
+npm run build
+npm run eval             # Requires the private intents and a configured Groq key
 ```
 
-Detailed design decisions: [ARCHITECTURE.md](ARCHITECTURE.md). AI-assisted development record: [AI_USAGE.md](AI_USAGE.md).
+At the start of this finalization pass on **25 December 2026**, the existing suite passed **31/31**, TypeScript checking passed, and the production frontend built. The previous complete real-Groq run on **24 December** passed **23/25 supplied-intent scenario checks (92%)** with **zero recorded constraint violations**, 2.12 average MCP tool calls and 33,664 ms average end-to-end latency. It used 58 successful model requests, 71,569 prompt tokens and 10,158 completion tokens. The two failed scenarios requested exact biryanis absent from open restaurants in their specified cities; Twiggy Genie did not invent or silently substitute a dish. These checks measure observable actions and constraints, not the accuracy of every model-written sentence.
 
-## Feature status
+The runner can use `EVAL_LIMIT=25` through `40`; `EVAL_RESUME=1` resumes only when its model, code, dependencies and catalog fingerprint match. Raw results and progress stay under ignored `var/`. Provider or HTTP errors abort without scoring unfinished intents. No actual billing amount is available; the previous result recorded `cost_usd: null`. On 25 December, a new 40-intent attempt checkpointed **14/40 completed intents** (13 scenario passes, one unavailable-dish failure) before Groq returned HTTP 429 `rate_limit_exceeded` at intent 15. A targeted retry confirmed the provider quota. This is **not** a 40-intent score; the complete 23/25 result above remains the latest complete metric.
 
-| Area | Status | Evidence |
-| --- | --- | --- |
-| M1 accounts and profiles | Implemented | Signup, login, address, city, diet, allergens and budget; HTTP isolation test |
-| M2 commerce | Implemented | Filtered catalog, menu, cart, preview, simulated lifecycle and cancellation; commerce and HTTP tests |
-| M3 MCP | Implemented | Stateless Streamable HTTP at /mcp, bearer auth, exactly eight typed tools; real SDK client test |
-| M4 LLM agent | Live connection verified | Groq GPT-OSS 120B used MCP tools in real chat; browser preview and later simulated placement succeeded; multi-turn fake-model tests pass |
-| M5 guardrails | Implemented and tested | Diet/allergen and availability checks, user/cart-bound single-use preview ID, later-turn explicit yes, second yes above ₹2,000; zero recorded constraint violations in the latest 25-intent run |
-| M6 evaluation | Measured rerun, 2 failures | First 25 supplied intents over HTTP with real Groq model: 23/25 scenario checks passed; details below |
-| Bonus: Hinglish voice | Groq Whisper recording and transcription implemented; participant confirmed transcription returned | Browser MediaRecorder captures a short opt-in recording; authenticated server transcribes it with Whisper; editable draft and typed fallback |
-| Bonus: group ordering | Implemented | Authenticated invite code, guest and joined-user preferences, shared budget, individual selections, combined cart, owner preview and explicit placement; direct and HTTP tests plus browser simulated placement |
-| Bonus: context suggestions | Implemented | Current city conditions from Open-Meteo, cached and validated; eligible dishes scored by India meal time and weather, diet and budget; time-only fallback; tests and browser observation |
+Desktop and 400 px mobile layouts were checked in Brave; the mobile navigation was corrected during this pass. These are actual local browser captures from 25 December 2026:
 
-The official participant brief should be checked before submission. COMPETITION_SPEC.local.md is a local working summary and is excluded from Git.
+![Twiggy Genie desktop restaurant view](docs/screenshots/desktop.png)
 
-The React workspace has dedicated Restaurants, Menu, Cart, Group order, Orders and Profile views in the same browser window. The top search and navigation stay consistent while the right-side Genie panel scrolls its messages independently and keeps the composer visible. Searching for a dish shows dish-name matches first within the returned results. Browser Back and Forward follow page history.
+![Twiggy Genie 400 px mobile view](docs/screenshots/mobile.png)
 
-## Bonus feature walkthrough
+A public HTTPS link remains pending Railway deployment and live verification. The current local view is the reference implementation.
 
-1. **Voice:** In a secure browser context (HTTPS or localhost), click the Genie microphone, grant microphone access if you choose, speak a short Hindi-English request, then click Stop to hear the audio locally. Select Transcribe with Groq if it sounds correct. The transcript only populates the editable chat input; press Send yourself. Recordings are limited to 30 seconds and 2 MB; reaching the time limit creates a local preview without upload. Discard the preview or transcribe it explicitly. The service does not save the recording to disk or transmit it on chat/order endpoints. Provider handling is governed by Groq. If speech is unavailable, denied or rate limited, type instead. The authenticated endpoint uses the existing Groq server-side key and limits each IP to 10 authenticated requests/hour by default. Set VOICE_REQUESTS_PER_HOUR (1-60) for a bounded local override; provider quotas remain separate. If this limit is reached, the UI distinguishes Twiggy’s local limit from Groq’s provider quota. See [Groq speech-to-text](https://console.groq.com/docs/speech-to-text).
-2. **Group:** Open **Group order**, create a group with a name and shared budget, then copy the invite code or link. Another authenticated user in the same city can join with the code. The organizer can add guests with a diet, allergies, cuisine and spice limit. Select a person, search eligible dishes, and add their food. The combined cart shows each selection and the remaining shared budget. Only the organizer can preview and place the simulated order. A preview expires after five minutes or any group/member profile change; totals above ₹2,000 need a separate checkbox confirmation. Start or join another group from the group header after placing one.
-3. **Context:** On a fresh Genie chat, read the suggestion chip and eligible food picks. The server uses India time, saved city, diet, allergens and budget, plus current temperature and WMO weather code from [Open-Meteo](https://open-meteo.com/en/docs). Successful observations are cached for 10 minutes; failed lookups for one minute. If data is unavailable or stale, the chip and picks use time and profile only and make no weather claim. The pick buttons add through the normal guarded cart API.
+## Deployment and limitations
 
-The group flow is a direct authenticated feature beside the personal cart. It preserves the mandatory eight-tool MCP contract. The latest real-model evaluation is still the earlier **23/25** run; the bonus work was verified with local tests and browser checks, not a new Groq evaluation.
+The Docker image includes source and built assets, but no `.env`, catalog, SQLite file or evaluation records. A single persistent private volume can hold `catalog/restaurants.json`, `catalog/dishes.json` and `twiggy.db`; set `DATA_PATH=/app/storage/catalog` and `DATABASE_PATH=/app/storage/twiggy.db`. Set `LLM_API_KEY` as a private server variable, `LLM_BASE_URL=https://api.groq.com/openai/v1`, `LLM_MODEL=openai/gpt-oss-120b`, and `TRUST_PROXY_HOPS=1` only behind Railway's known proxy. Keep one replica with this SQLite design. Check `/health`, authenticated chat, voice, MCP and persistence after deployment.
 
-## Getting started (local setup)
+Railway Free currently has usage and volume limits and may sleep when idle or stop when its allowance is exhausted. Availability through **31 January** requires monitoring; it cannot be guaranteed from a successful deploy alone. The bonus version's local Docker rebuild was blocked by Docker Desktop's disabled Windows virtualization (`HCS_E_HYPERV_NOT_INSTALLED`); a previous version's container health check is not proof for this image.
 
-1. Install Node.js 24 or newer.
-2. Obtain the competition dataset through the participant brief. Extract the private folder so that data/twiggy_genie_v1/restaurants.json, dishes.json and intents.json exist. IDs must remain unchanged. The dataset is ignored by Git and excluded from the Docker image.
-3. Run `npm ci`.
-4. Copy .env.example to .env. Set LLM_API_KEY and LLM_MODEL to enable AI chat and live evaluation. LLM_BASE_URL can target a compatible provider. For this Groq-backed demo, use https://api.groq.com/openai/v1 with LLM_MODEL=openai/gpt-oss-120b; voice requires the exact Groq base URL.
-5. Run `npm run build`, then `npm start`. Open [http://localhost:3001](http://localhost:3001). GET /health reports catalog counts.
-
-On Windows PowerShell, use npm.cmd if script execution policy blocks npm.ps1. The demo screen creates a fresh isolated local user. Signup and login create a persistent profile in SQLite. All orders are simulations.
-
-## Tests and evaluation
-
-- npm test runs commerce, agent, real MCP SDK client and HTTP integration tests. Last local result on 2026-12-25: 31 passed, 0 failed. The tests include group-order safety and HTTP flow, voice draft and fallback, weather success and failure, multi-turn changes, confirmation guardrails and rate limiting.
-- npm run typecheck checks TypeScript.
-- npm run build builds the React frontend.
-- npm audit --omit=dev checks production dependencies. After the Zod 4 update, npm reported 0 vulnerabilities locally.
-- npm run eval runs the first 25 intents through the local HTTP API, real configured LLM, MCP client/server and commerce service. Set EVAL_LIMIT to an integer from 25 to 40. The runner reads DATA_PATH when set and writes ignored var/eval-results.json. It checkpoints completed intents in ignored var/eval-progress.json; set EVAL_RESUME=1 to continue only when the model, intent count, code, dependencies and catalog fingerprint match. Set EVAL_DIAGNOSTIC_IDS=9 for an isolated diagnostic that cannot overwrite the full result. HTTP or provider errors abort the run, preserving completed checkpoints.
-- Evaluation records observed success/failure checks, constraint violations, tool calls, latency and token counts. Cost is unknown unless LLM_INPUT_USD_PER_MILLION and LLM_OUTPUT_USD_PER_MILLION are configured; then it is an estimate. These scenario checks are a transparent proxy for intent success, not a human quality judgement.
-- Without LLM_API_KEY and LLM_MODEL the underlying evaluation process exits with code 2 and writes no invented results. npm may report a generic nonzero exit status for that command. For Groq, the runner defaults to one model request every 15 seconds and a 90-request process ceiling. Check your account's remaining quota and set LLM_MAX_REQUESTS lower if needed. [Groq's free-plan limits](https://console.groq.com/docs/rate-limits) can change and account limits take precedence.
-
-### Measured Groq evaluations
-
-The 2026-12-24 rerun of the first 25 supplied intents with `openai/gpt-oss-120b` measured **23/25 passed (92%)**, **0 recorded constraint violations**, 2.12 average MCP tool calls and 33,664 ms average end-to-end latency per intent. Completed intents reported 58 model requests, 71,569 prompt tokens and 10,158 completion tokens. Intent 9 now passed in the full set. Intents 5 and 15 still failed `order_preview_missing`: neither Paneer Biryani in Pune nor Chicken Biryani in Delhi exists among open restaurants in the supplied catalog. The agent offered to search for another dish and did not add an unapproved substitute. Groq returned one model-output parsing error at intent 21; the runner stopped without scoring it, then resumed from the verified 20-intent checkpoint and completed the run. The failed provider request is outside the reported successful-response token totals.
-
-The runner recorded `cost_usd: null`, so **actual billed cost is unknown**. Applying [Groq's current published list prices](https://console.groq.com/docs/model/openai/gpt-oss-120b) of $0.33 per million input tokens and $0.71 per million output tokens to the reported tokens gives a **$0.03083 estimate for those responses**. This excludes the failed provider request and possible billing or caching differences. The current result is in ignored `var/eval-results.json`; the prior result was preserved locally as ignored `var/eval-results-baseline.json`.
-
-At 2026-12-23 18:20 UTC, the first 25 supplied intents completed with `openai/gpt-oss-120b`: **22/25 passed the runner's observable scenario checks**, **0 recorded constraint violations**, 1.76 average MCP tool calls, 28,822 ms average end-to-end latency, and 49 model requests. The provider reported 49,282 prompt tokens and 8,151 completion tokens. `var/eval-results-baseline.json` preserves the per-intent records locally and is ignored by Git. These checks are a proxy for success; they do not prove every sentence of an answer is correct.
-
-The baseline failures were intent 5 (Paneer Biryani requested in Pune, where the catalog has none), intent 9 (the model asked an unnecessary preference question), and intent 15 (Chicken Biryani requested in Delhi, where the catalog has none). Intent 9 passed a later targeted rerun and the complete rerun above. The fallback prevents an explicit order request without a preview from displaying unverified menu alternatives.
-
-The prior run's `cost_usd` is null because prices were not configured during that run. Using the [published GPT-OSS 120B list prices](https://console.groq.com/docs/models) of $0.33 per million input tokens and $0.71 per million output tokens, its token counts imply a **$0.02205 list-price estimate**. Actual billed cost was not checked.
-
-The browser was checked at desktop and a 400 px mobile viewport during an earlier UI milestone. On 2026-12-25 Chrome verified the retained restaurant layout and right-side Genie, Group order page, guest allergy filter, combined cart, separate group preview, and simulated placement after an explicit click. Chrome also displayed current Bengaluru conditions labeled Open-Meteo and an available voice-draft button. Live microphone transcription and a new mobile viewport check were not performed for this bonus milestone. Earlier browser checks covered navigation, search, personal cart and the real Groq-backed Genie.
-
-## REST and MCP access
-
-POST /api/eval/token accepts a fresh profile, for example:
-
-    {"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}
-
-It returns a bearer token for a new isolated user. Use that token with Authorization: Bearer <token> for /mcp and protected /api routes. Do not share a real token in a screenshot or commit. For a quick local PowerShell check:
-
-    $body = '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
-    $token = (Invoke-RestMethod http://localhost:3001/api/eval/token -Method Post -ContentType application/json -Body $body).token
-    Invoke-RestMethod http://localhost:3001/api/profile -Headers @{Authorization="Bearer $token"}
-
-The MCP endpoint uses stateless Streamable HTTP at POST /mcp. The eight names are search_restaurants, get_menu, add_to_cart, view_cart, preview_order, place_order, track_order and cancel_order. Input and output schemas are registered. The test/mcp.test.ts test connects an actual @modelcontextprotocol/sdk client, lists the tools and calls them with a bearer token. External MCP clients should use the same endpoint and Authorization header.
-
-The chat endpoint is POST /api/chat with {"message":"..."}. The server connects its LLM agent to the same MCP tool definitions using an in-memory MCP transport. The model can search and edit the cart, but the server withholds place_order from its tool list. The agent asks a single question for a few clearly underspecified requests with an empty cart, and its model history is bounded to 12 user turns. After preview, an explicit later user yes is required; totals above ₹2,000 require two separate affirmative turns. Direct REST/MCP placement still requires a current confirmation ID and an explicit high-total flag when applicable.
-
-Bonus REST routes are bearer-authenticated: `GET /api/suggestions` returns the meal, available current-weather details or an unavailable marker, eligible dishes and a prompt. `POST /api/groups` creates a group; `POST /api/groups/join` accepts its code; `GET /api/groups/latest` and `GET /api/groups/:id` read combined selections. `POST /api/groups/:id/members` adds an organizer-managed guest; `PUT /api/groups/:id/budget` updates the shared limit; `GET /api/groups/:id/suggestions?member_id=...` lists eligible food; `PUT /api/groups/:id/items` sets one person's dish quantity. The organizer uses `POST /api/groups/:id/preview` and then `POST /api/groups/:id/place` with the returned `confirmation_id` and, above ₹2,000, `confirm_high_total: true`. No group action automatically places an order.
-
-## Deployment preparation
-
-The Dockerfile builds the frontend and starts one Node process. The image intentionally contains no competition dataset, credentials or SQLite database. Mount the private catalog read-only at /app/data/twiggy_genie_v1 and a persistent writable directory at /app/var. Set LLM_API_KEY, LLM_MODEL and, if needed, LLM_BASE_URL as host secrets. Expose PORT and check /health. A green health response confirms the catalog but not LLM provider connectivity. Before sharing a judge link, test real authenticated chat, the eight MCP tools, confirmation rejection, a short HTTPS voice recording that only creates an unsent draft, and database persistence on restart. Keep a single instance while using the local SQLite store.
-
-Example container setup, replacing the host paths with your private paths:
-
-    docker build -t twiggy-genie .
-    docker run -p 3001:3001 -v /absolute/private/twiggy_genie_v1:/app/data/twiggy_genie_v1:ro -v /absolute/persistent/var:/app/var -e LLM_API_KEY -e LLM_MODEL -e LLM_BASE_URL twiggy-genie
-
-No live deployment URL has been verified. The GitHub repository was checked through an unauthenticated GitHub API request and is public; it contains source only. On 2026-12-24 the previous source image was rebuilt and exercised on a loopback port with the private catalog mounted read-only and no API key: `/health` reported 120 restaurants and 3,000 dishes. Earlier container checks also verified the eight authenticated MCP tools, a real Groq response, confirmation safeguards and SQLite persistence. The 2026-12-25 bonus source passed 24 tests, and the later Whisper and microphone-preview and rate-limit revision passed 30 tests, TypeScript and production Vite build, but **its Docker image was not built**: Docker Desktop's WSL2 backend failed with `HCS_E_HYPERV_NOT_INSTALLED` because virtualization is disabled on this machine. Rebuild when the host's virtualization support is available. Account and chat endpoints have per-IP in-memory hourly limits; set TRUST_PROXY_HOPS only behind a known reverse proxy so client IP detection is correct. Before public deployment, provide HTTPS, host-managed secrets, persistent storage and an operational backup plan. The demo bearer token currently lives in browser localStorage, a pilot tradeoff. The single-process rate limiter is not shared across replicas.
-
-## Known limits
-
-The complete 25-intent rerun has two failures caused by exact dishes missing from the requested cities; alternatives need the user's consent. The scenario checks do not validate every model-written recommendation sentence, which can still be inaccurate. Address text is stored, but travel ETA uses explicit lat/lng when supplied and otherwise the city centroid. In-memory agent conversation state is lost on server restart. The frontend uses stylized food illustrations instead of dataset photos. Microphone capture requires browser permission and a secure context. Groq Whisper model availability was verified, and authenticated transcription/draft behavior passed mocked tests; the local interface now lists available microphone inputs after permission and warns about measured near-silent recordings and provides local playback before upload. The signal is not speech recognition; the participant reported successful live transcription after the local rate-limit issue was resolved. No quantitative recognition-accuracy claim is made. Group orders use direct authenticated REST endpoints and do not add to the eight mandatory MCP tools or merge with the personal Genie cart. Weather is limited to the six supported city centroids and falls back to time-only suggestions on missing or stale observations.
-
-See ARCHITECTURE.md for data flow and safety decisions, and AI_USAGE.md for the assistance log.
+This is a competition simulator. ETA is an estimate, address geocoding is not implemented, in-memory chat history and rate-limit counters reset on restart, and the browser stores the demo bearer token in localStorage. Weather covers the six supported city centroids and has a time-only fallback. Voice requires browser microphone permission and HTTPS or localhost; transcription accuracy has not been measured. Group ordering uses authenticated REST endpoints and a separate cart from personal Genie ordering.
