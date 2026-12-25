@@ -242,6 +242,8 @@ h1, h2, h3, strong, b { color: #273b32; }
   .nav-row::-webkit-scrollbar { display: none; }
 }
 @media (max-width: 620px) {
+  .site-header { height: auto; }
+  .site-header .nav-row { display: flex; }
   .header-inner, .nav-row, .workspace-shell { width: calc(100% - 28px); }
   .header-inner { min-height: 0; }
   .brand { font-size: 18px; }

@@ -268,22 +268,43 @@ export function createApp(c: Commerce, weather = new WeatherService(), transcrib
   app.use(
     (
       err: any,
-      _req: express.Request,
+      req: express.Request,
       res: express.Response,
       _next: express.NextFunction,
     ) => {
       if (res.headersSent) return;
+      const providerLimited = req.path === "/api/chat" && err?.status === 429;
+      const providerDisconnected =
+        req.path === "/api/chat" && err?.constructor?.name === "APIConnectionError";
       const status =
-        err instanceof Problem
+        providerLimited || providerDisconnected
+          ? 503
+          : err instanceof Problem
           ? err.status
           : err instanceof z.ZodError
             ? 400
             : [400, 413, 415].includes(err.status)
               ? 400
               : 500;
+      if (status === 500) {
+        // Provider messages may contain request content. Keep operational logs metadata-only.
+        console.error("Unhandled API error", {
+          type: err?.constructor?.name ?? "UnknownError",
+          provider_status: typeof err?.status === "number" ? err.status : undefined,
+          provider_code: typeof err?.code === "string" ? err.code : undefined,
+        });
+      }
       res
         .status(status)
-        .json({ error: status === 500 ? "Internal error" : err.message });
+        .json({
+          error: providerLimited
+            ? "The AI provider's rate limit has been reached. Please try again later; catalog and cart features remain available."
+            : providerDisconnected
+              ? "The AI provider is temporarily unreachable. Please try again later; catalog and cart features remain available."
+              : status === 500
+                ? "Internal error"
+                : err.message,
+        });
     },
   );
   return app;

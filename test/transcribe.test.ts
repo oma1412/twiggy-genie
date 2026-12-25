@@ -124,7 +124,12 @@ test("voice rate limit rejects excess authenticated uploads and does not charge 
   const commerce = new Commerce(":memory:");
   const { token } = commerce.create({ diet: "veg", city: "Bengaluru", allergens: [], budget: 300 });
   let calls = 0;
-  const server = createApp(commerce, undefined, async () => { calls++; return "vegetarian food"; }).listen(0, "127.0.0.1");
+  const previousLimit = process.env.VOICE_REQUESTS_PER_HOUR;
+  process.env.VOICE_REQUESTS_PER_HOUR = "10";
+  const app = createApp(commerce, undefined, async () => { calls++; return "vegetarian food"; });
+  if (previousLimit === undefined) delete process.env.VOICE_REQUESTS_PER_HOUR;
+  else process.env.VOICE_REQUESTS_PER_HOUR = previousLimit;
+  const server = app.listen(0, "127.0.0.1");
   try {
     await once(server, "listening");
     const url = "http://127.0.0.1:" + (server.address() as {port:number}).port + "/api/voice/transcribe";
