@@ -2,6 +2,8 @@
 
 **A conversational food-ordering simulator for India AI Open, Round 2.**
 
+**Live demo:** [Open Twiggy Genie](https://twiggy-genie-production-cc448d84.up.railway.app/) | [Health check](https://twiggy-genie-production-cc448d84.up.railway.app/health). Select **Try demo** for an isolated session, or sign up with your own account.
+
 Finding food that fits a city, diet, allergy and budget is harder than a keyword search. Twiggy Genie combines a searchable restaurant catalog with an AI assistant that can build and explain a cart. Orders are simulated: no restaurant, courier or payment provider is contacted.
 
 The project uses the supplied private catalog of **120 restaurants and 3,000 dishes**. The catalog and evaluation intents are deliberately absent from this repository. To run the application, obtain them through the competition's authorized participant channel.
@@ -17,7 +19,7 @@ The project uses the supplied private catalog of **120 restaurants and 3,000 dis
 
 ## How to use the website
 
-1. Open the verified demo URL when one is published, or start the local server below. Create an account or select an isolated demo session.
+1. Open the [live demo](https://twiggy-genie-production-cc448d84.up.railway.app/), or start the local server below. Create an account or select an isolated demo session.
 2. In **Profile**, choose a supported city, diet, allergens and budget. Keep those settings current before ordering.
 3. Use the top search or **Restaurants** and **Menu** to explore eligible food. Select **Add** for an available item.
 4. Open **Cart**, adjust quantities and select **Preview order**. Read the total and ETA. Select the separate confirmation action only if you want to place the simulated order. Totals above ₹2,000 require an additional acknowledgment.
@@ -126,7 +128,7 @@ Desktop and 400 px mobile layouts were checked in Brave; the mobile navigation w
 
 ![Twiggy Genie 400 px mobile view](docs/screenshots/mobile.png)
 
-A public HTTPS link remains pending Railway deployment and live verification. The current local view is the reference implementation.
+Railway public deployment was independently verified on **26 December 2026**. The HTTPS website and health endpoint returned HTTP 200 with all 120 restaurants and 3,000 dishes. Live API checks verified signup (201), login (200), rejection of an incorrect password (401), authenticated profile access, all eight MCP tools, group creation/join/selection and preview, rejection of invalid confirmation, and current-weather suggestions. A real model request for Kadai Paneer (Combo) returned a cart preview at INR 184 with three tool calls and required explicit confirmation; no order was placed. A separate synthetic English audio sample was transcribed correctly by Groq Whisper; this is not a measured Hinglish accuracy benchmark or a live microphone test. These are supplemental smoke checks, not additional scored evaluation intents.
 
 ## Deployment and limitations
 
