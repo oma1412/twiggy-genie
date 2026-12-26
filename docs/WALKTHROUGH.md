@@ -26,7 +26,7 @@ Show `src/server.ts`. One Express process serves the built frontend and authenti
 
 ## 8:00–11:00 — Database and MCP
 
-Show the architecture diagram in `ARCHITECTURE.md`. The private JSON catalog supplies the restaurant and dish IDs. SQLite persists users, hashed tokens, carts, previews, groups and orders. Passwords use scrypt with a salt. The deployed image contains no catalog, key or database; one private persistent Railway volume is planned for catalog and SQLite.
+Show the architecture diagram in `ARCHITECTURE.md`. The private JSON catalog supplies the restaurant and dish IDs. SQLite persists users, hashed tokens, carts, previews, groups and orders. Passwords use scrypt with a salt. The deployed image contains no catalog, key or database; the Railway deployment uses a private storage design for the catalog and SQLite. Explain persistence separately from in-memory sessions, and do not claim a live restart test unless one is performed.
 
 Show `src/mcp.ts`. Exactly eight typed tools are exposed at authenticated `POST /mcp`: `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, and `cancel_order`. An official MCP SDK client integration test lists and calls them. The agent uses the same registrations through an in-memory MCP transport.
 
@@ -54,7 +54,7 @@ Do not describe this as “the AI promises to be safe.” The server enforces th
 
 Run `npm test`, `npm run typecheck`, and `npm run build` before presenting. Explain that fake-model tests check multi-turn behavior and confirmation, while the real-model evaluation uses the supplied intents through HTTP, Groq, MCP and SQLite. The complete earlier 25-intent run scored 23/25 scenario checks with zero recorded constraint violations. The two failed intents requested exact biryanis absent from open restaurants in their respective cities. This measures observable outcomes, not every sentence of a model answer. Update this paragraph only after a complete new run.
 
-For deployment, explain the Dockerfile, environment variables, private volume and `/health` check. Show a public URL only after it has been deployed and verified. Railway Free has a small monthly usage allowance and can sleep or stop when exhausted; do not promise uninterrupted availability through January 31 without monitoring.
+For deployment, explain the Dockerfile, environment variables, private volume and `/health` check. Show the verified [live Railway website](https://twiggy-genie-production-cc448d84.up.railway.app/) and [/health endpoint](https://twiggy-genie-production-cc448d84.up.railway.app/health). On 26 December, live API smoke checks passed signup, login, wrong-password rejection, authenticated MCP, group selection and preview, weather suggestions and invalid-confirmation rejection. In Bengaluru with a vegetarian profile, no peanuts and INR 500 budget, the request "Find Kadai Paneer (Combo) in Bengaluru for me under 500 rupees. I am vegetarian and avoid peanuts. Recommend available options." produced a real AI preview at INR 184, requiring explicit confirmation. No order was placed. A synthetic English speech recording also transcribed correctly; demonstrate live Hinglish voice yourself if using the bonus. The workspace is on Railway Trial as of 26 December; the service must be monitored and transitioned to a no-card Free plan when available to maintain the link through January 31. Free can sleep or stop when its monthly allowance is exhausted.
 
 ## 18:00–20:00 — Decisions, debugging and questions
 
